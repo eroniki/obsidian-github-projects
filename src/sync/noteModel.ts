@@ -1,0 +1,189 @@
+import type { Field, Item, Project } from "../model";
+import { canEditTitle, isEditable } from "../edit/fieldInput";
+
+/**
+ * How a project item looks as a note's frontmatter.
+ *
+ * Keys are plain and lowercase so Dataview and Bases can use them directly
+ * (`status`, `sprint`, `due_date`, …). Keys starting with `ghp_` are bookkeeping.
+ * Only `title` and the project's editable fields are synced back to GitHub;
+ * the rest are refreshed from GitHub on every sync.
+ */
+
+export const KEY = {
+  id: "ghp_id",
+  project: "ghp_project",
+  url: "github_url",
+  type: "type",
+  title: "title",
+  repo: "repo",
+  number: "number",
+  state: "state",
+  assignees: "assignees",
+  labels: "labels",
+  milestone: "milestone",
+  archived: "archived",
+} as const;
+
+const RESERVED = new Set<string>(Object.values(KEY));
+
+export type Frontmatter = Record<string, unknown>;
+
+export function slug(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "") || "field"
+  );
+}
+
+/** Frontmatter key for each editable custom field, avoiding the fixed keys and each other. */
+export function fieldKeys(project: Project): Map<string, Field> {
+  const keys = new Map<string, Field>();
+  for (const field of project.fields) {
+    if (!isEditable(field)) continue;
+    let key = slug(field.name);
+    if (RESERVED.has(key)) key = `field_${key}`;
+    let n = 2;
+    const base = key;
+    while (keys.has(key)) key = `${base}_${n++}`;
+    keys.set(key, field);
+  }
+  return keys;
+}
+
+const TYPE_NAMES: Record<string, string> = {
+  ISSUE: "issue",
+  PULL_REQUEST: "pull_request",
+  DRAFT_ISSUE: "draft",
+  REDACTED: "private",
+};
+
+function plainValue(item: Item, field: Field): string | number | null {
+  const v = item.values[field.id];
+  if (!v) return null;
+  switch (v.kind) {
+    case "singleSelect":
+      return v.name;
+    case "iteration":
+      return v.title;
+    case "number":
+      return v.number;
+    case "date":
+      return v.date;
+    case "text":
+      return v.text;
+  }
+}
+
+/** The managed frontmatter for an item (every key present, null when empty, so it can be filled in). */
+export function frontmatterFor(project: Project, item: Item, projectUrl: string): Frontmatter {
+  const fm: Frontmatter = {
+    [KEY.title]: item.title,
+    [KEY.type]: TYPE_NAMES[item.type] ?? item.type.toLowerCase(),
+    [KEY.state]: item.state?.toLowerCase() ?? (item.type === "DRAFT_ISSUE" ? "draft" : null),
+    [KEY.repo]: item.repository ?? null,
+    [KEY.number]: item.number ?? null,
+    [KEY.url]: item.url ?? null,
+    [KEY.assignees]: [...item.assignees],
+    [KEY.labels]: [...item.labels],
+    [KEY.milestone]: item.milestone ?? null,
+  };
+  for (const [key, field] of fieldKeys(project)) fm[key] = plainValue(item, field);
+  fm[KEY.archived] = item.archived;
+  fm[KEY.id] = item.id;
+  fm[KEY.project] = projectUrl;
+  return fm;
+}
+
+export type NoteChange = { kind: "title"; title: string } | { kind: "field"; field: Field; raw: string };
+
+export interface LocalDiff {
+  changes: NoteChange[];
+  /** Values that couldn't be understood, e.g. a status that isn't one of the options. */
+  errors: string[];
+}
+
+/**
+ * What the user changed in a note since it was last synced. Only keys that differ from the
+ * snapshot count, so values GitHub changed meanwhile are not pushed back.
+ */
+export function localChanges(project: Project, item: Item, fm: Frontmatter, snapshot: Frontmatter): LocalDiff {
+  const changes: NoteChange[] = [];
+  const errors: string[] = [];
+
+  const title = fm[KEY.title];
+  if (!same(title, snapshot[KEY.title]) && canEditTitle(item)) {
+    if (typeof title === "string" && title.trim()) changes.push({ kind: "title", title: title.trim() });
+    else errors.push("title can't be empty");
+  }
+
+  for (const [key, field] of fieldKeys(project)) {
+    if (!(key in fm) || same(fm[key], snapshot[key])) continue;
+    const raw = toRaw(field, fm[key]);
+    if (typeof raw === "string") changes.push({ kind: "field", field, raw });
+    else errors.push(`${key}: ${raw.error}`);
+  }
+  return { changes, errors };
+}
+
+/** Convert a frontmatter value to the editor's raw input (option id, iteration id or text). */
+export function toRaw(field: Field, value: unknown): string | { error: string } {
+  if (value === null || value === undefined || value === "") return "";
+  if (Array.isArray(value)) {
+    if (value.length === 0) return "";
+    if (value.length === 1) return toRaw(field, value[0]);
+    return { error: "expected a single value" };
+  }
+  const text = value instanceof Date ? value.toISOString().slice(0, 10) : String(value).trim();
+  switch (field.dataType) {
+    case "SINGLE_SELECT": {
+      const o = field.options?.find((x) => x.name.toLowerCase() === text.toLowerCase() || x.id === text);
+      return o ? o.id : { error: `"${text}" is not one of ${field.options?.map((x) => x.name).join(", ")}` };
+    }
+    case "ITERATION": {
+      const it = field.iterations?.find((x) => x.title.toLowerCase() === text.toLowerCase() || x.id === text);
+      return it ? it.id : { error: `"${text}" is not an iteration of ${field.name}` };
+    }
+    case "NUMBER":
+      return Number.isFinite(Number(text)) ? text : { error: `"${text}" is not a number` };
+    case "DATE":
+      return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : { error: `"${text}" is not a date like 2026-12-31` };
+    default:
+      return text;
+  }
+}
+
+/** Whether the note's managed keys already match. Used to skip needless writes. */
+export function sameFrontmatter(current: Frontmatter, wanted: Frontmatter): boolean {
+  return Object.keys(wanted).every((k) => same(current[k], wanted[k]));
+}
+
+export function same(a: unknown, b: unknown): boolean {
+  const norm = (v: unknown) => (v === undefined || v === "" ? null : v instanceof Date ? v.toISOString().slice(0, 10) : v);
+  return JSON.stringify(norm(a)) === JSON.stringify(norm(b));
+}
+
+const UNSAFE = /[\\/:*?"<>|#^[\]]/g;
+
+/** A readable, unique file name for a new note: "Fix login bug.md", or "Fix login bug (app#12).md" on a clash. */
+export function noteFileName(item: Item, taken: Set<string>): string {
+  const base = item.title.replace(UNSAFE, " ").replace(/\s+/g, " ").trim().slice(0, 100) || "Untitled";
+  const candidates = [base];
+  if (item.repository && item.number) candidates.push(`${base} (${item.repository.split("/")[1]}#${item.number})`);
+  candidates.push(`${base} (${item.id.slice(-6)})`);
+  for (const c of candidates) {
+    if (!taken.has(c.toLowerCase())) return `${c}.md`;
+  }
+  let n = 2;
+  while (taken.has(`${base} ${n}`.toLowerCase())) n++;
+  return `${base} ${n}.md`;
+}
+
+export function noteBody(item: Item): string {
+  const link = item.url ? `\n[Open on GitHub](${item.url})\n` : "";
+  return `${link}\n`;
+}
