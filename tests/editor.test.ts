@@ -178,6 +178,51 @@ describe("ProjectEditor", () => {
   });
 });
 
+describe("ProjectEditor ordering and stale items", () => {
+  it("sends writes to GitHub one at a time, in the order they were made", async () => {
+    const log: string[] = [];
+    let releaseFirst!: () => void;
+    api.setFieldValue = async (_p, _i, _f, value) => {
+      const name = JSON.stringify(value);
+      log.push(`start ${name}`);
+      if (log.length === 1) await new Promise<void>((r) => (releaseFirst = r));
+      log.push(`end ${name}`);
+    };
+    const first = editor.setValue(item("b"), field(EST), "5");
+    const second = editor.setValue(item("b"), field(EST), "8");
+    expect(item("b").values[EST]).toEqual({ kind: "number", number: 8 }); // both applied locally at once
+    expect(editor.pending).toBe(2);
+    await Promise.resolve();
+    expect(log).toEqual(['start {"number":5}']);
+    releaseFirst();
+    await Promise.all([first, second]);
+    expect(log).toEqual(['start {"number":5}', 'end {"number":5}', 'start {"number":8}', 'end {"number":8}']);
+    expect(editor.pending).toBe(0);
+  });
+
+  it("keeps going after a failed write and reports when everything has settled", async () => {
+    api.failOn = "clear";
+    const failed = editor.setValue(item("a"), field(DUE), "");
+    const ok = editor.setValue(item("a"), field(EST), "2");
+    const before = editor.revision;
+    await editor.settled();
+    expect(editor.pending).toBe(0);
+    expect(await failed).toBe(false);
+    expect(await ok).toBe(true);
+    expect(editor.revision).toBe(before);
+    expect(item("a").values[EST]).toEqual({ kind: "number", number: 2 });
+  });
+
+  it("edits the current copy of an item when handed one from before a refresh", async () => {
+    const stale = item("b");
+    project = makeProject(); // what a refresh does: every item is a new object
+    expect(await editor.setValue(stale, field(STATUS), "done")).toBe(true);
+    expect(item("b").values[STATUS]).toMatchObject({ optionId: "done" });
+    await editor.archive(stale);
+    expect(item("b").archived).toBe(true);
+  });
+});
+
 describe("moveLocal", () => {
   it("ignores unknown anchors", () => {
     const p = makeProject();
