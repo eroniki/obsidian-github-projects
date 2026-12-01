@@ -1,0 +1,67 @@
+.ghp-root { padding: 0 !important; display: flex; flex-direction: column; }
+.ghp-header { padding: 8px 12px 0; border-bottom: 1px solid var(--background-modifier-border); }
+.ghp-title-row { display: flex; align-items: center; gap: 8px; }
+.ghp-title { margin: 4px 0; flex: 1; }
+.ghp-title a { color: var(--text-normal); text-decoration: none; }
+.ghp-spinning svg { animation: ghp-spin 1s linear infinite; }
+@keyframes ghp-spin { to { transform: rotate(360deg); } }
+
+.ghp-tabs { display: flex; gap: 2px; overflow-x: auto; margin-top: 4px; }
+.ghp-tab { display: inline-flex; align-items: center; gap: 6px; background: transparent; box-shadow: none; border-radius: 6px 6px 0 0; border-bottom: 2px solid transparent; padding: 4px 10px; color: var(--text-muted); white-space: nowrap; }
+.ghp-tab.is-active { color: var(--text-normal); border-bottom-color: var(--interactive-accent); }
+.ghp-tab-icon svg { width: 14px; height: 14px; }
+
+.ghp-filter-row { display: flex; align-items: center; gap: 8px; padding: 6px 0 8px; flex-wrap: wrap; }
+.ghp-view-filter { font-family: var(--font-monospace); font-size: var(--font-ui-smaller); color: var(--text-muted); background: var(--background-secondary); padding: 2px 6px; border-radius: 4px; }
+.ghp-quick-filter { flex: 1; min-width: 160px; }
+
+.ghp-body { flex: 1; overflow: auto; padding: 12px; }
+.ghp-error { margin: 12px; padding: 8px 12px; border-radius: 6px; color: var(--text-error); background: rgba(var(--color-red-rgb), 0.1); }
+.ghp-warning { margin-bottom: 8px; font-size: var(--font-ui-smaller); color: var(--text-warning); }
+.ghp-empty { padding: 16px; color: var(--text-muted); text-align: center; }
+.ghp-muted { color: var(--text-muted); }
+
+.ghp-lane + .ghp-lane { margin-top: 16px; }
+.ghp-lane-header { font-weight: 600; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+.ghp-board { display: flex; gap: 12px; align-items: flex-start; }
+.ghp-column { flex: 0 0 280px; background: var(--background-secondary); border-radius: 8px; padding: 8px; max-height: 100%; }
+.ghp-column-header, .ghp-group-header { display: flex; align-items: center; gap: 6px; font-weight: 600; padding: 2px 4px 8px; }
+.ghp-count { color: var(--text-muted); font-weight: normal; font-size: var(--font-ui-smaller); background: var(--background-modifier-hover); border-radius: 10px; padding: 0 6px; }
+.ghp-cards { display: flex; flex-direction: column; gap: 8px; }
+.ghp-card { background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: 6px; padding: 8px 10px; }
+.ghp-card-meta { display: flex; align-items: center; gap: 4px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.ghp-card-title { margin: 2px 0 4px; font-weight: 500; }
+.ghp-card-title a { color: var(--text-normal); text-decoration: none; }
+.ghp-card-title a:hover { text-decoration: underline; }
+.ghp-card-fields { display: flex; flex-direction: column; gap: 2px; font-size: var(--font-ui-smaller); }
+.ghp-card-field { display: flex; gap: 6px; }
+.ghp-field-name { color: var(--text-muted); }
+
+.ghp-labels { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+.ghp-label { display: inline-block; font-size: var(--font-ui-smaller); border: 1px solid var(--background-modifier-border); border-radius: 10px; padding: 0 6px; margin-right: 2px; }
+
+.ghp-state svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; }
+.ghp-state.is-open svg { color: var(--color-green); }
+.ghp-state.is-closed svg, .ghp-state.is-merged svg { color: var(--color-purple); }
+.ghp-state.is-draft svg { color: var(--text-muted); }
+
+.ghp-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--text-muted); }
+.ghp-color-gray { background: var(--color-base-50); }
+.ghp-color-blue { background: var(--color-blue); }
+.ghp-color-green { background: var(--color-green); }
+.ghp-color-yellow { background: var(--color-yellow); }
+.ghp-color-orange { background: var(--color-orange); }
+.ghp-color-red { background: var(--color-red); }
+.ghp-color-pink { background: var(--color-pink); }
+.ghp-color-purple { background: var(--color-purple); }
+
+.ghp-table-wrap { overflow-x: auto; }
+.ghp-table { border-collapse: collapse; width: 100%; font-size: var(--font-ui-small); }
+.ghp-table th, .ghp-table td { border-bottom: 1px solid var(--background-modifier-border); padding: 4px 8px; text-align: left; white-space: nowrap; }
+.ghp-table th { position: sticky; top: 0; background: var(--background-primary); color: var(--text-muted); font-weight: 500; }
+.ghp-table td a { color: var(--text-normal); }
+.ghp-group-row td { background: var(--background-secondary); }
+
+@media (max-width: 600px) {
+  .ghp-column { flex-basis: 85vw; }
+}

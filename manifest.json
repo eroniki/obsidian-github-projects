@@ -1,0 +1,10 @@
+{
+  "id": "github-projects",
+  "name": "GitHub Projects",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "View and edit GitHub Projects boards, tables and roadmaps inside Obsidian.",
+  "author": "eroniki",
+  "authorUrl": "https://github.com/eroniki",
+  "isDesktopOnly": false
+}
