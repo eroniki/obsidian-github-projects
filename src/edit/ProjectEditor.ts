@@ -22,6 +22,8 @@ type Undo = () => void;
  */
 export class ProjectEditor {
   private pendingCount = 0;
+  private startedCount = 0;
+  private tail: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly api: ProjectApi,
@@ -33,8 +35,39 @@ export class ProjectEditor {
     return this.pendingCount;
   }
 
+  /** Goes up each time a write starts. A load that sees it change may predate that write. */
+  get revision(): number {
+    return this.startedCount;
+  }
+
+  /** Resolves once no write is queued or on its way to GitHub. */
+  settled(): Promise<void> {
+    return this.pendingCount === 0 ? Promise.resolve() : this.tail.then(() => this.settled());
+  }
+
+  /** Writes go to GitHub one at a time and in order, so two quick edits can't land the wrong way round. */
+  private enqueue<T>(work: () => Promise<T>): Promise<T> {
+    this.pendingCount++;
+    this.startedCount++;
+    const result = this.tail.then(work);
+    this.tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result.finally(() => this.pendingCount--);
+  }
+
+  /**
+   * The copy of an item in the project as it is now. A dialog or menu can hold an item from before
+   * a refresh; editing that stale object would change nothing on screen.
+   */
+  private live(item: Item): Item {
+    return this.project()?.items.find((i) => i.id === item.id) ?? item;
+  }
+
   /** Set (or clear, with "") one field. Returns false if the input was invalid or GitHub refused it. */
-  setValue(item: Item, field: Field, raw: string): Promise<boolean> {
+  setValue(stale: Item, field: Field, raw: string): Promise<boolean> {
+    const item = this.live(stale);
     const project = this.project();
     if (!project) return Promise.resolve(false);
     const parsed = parseFieldInput(field, raw);
@@ -51,7 +84,8 @@ export class ProjectEditor {
     );
   }
 
-  setTitle(item: Item, title: string): Promise<boolean> {
+  setTitle(stale: Item, title: string): Promise<boolean> {
+    const item = this.live(stale);
     const clean = title.trim();
     if (!clean || clean === item.title || !canEditTitle(item)) return Promise.resolve(false);
     const before = item.title;
@@ -68,7 +102,8 @@ export class ProjectEditor {
    * Drop an item into a column/lane: sets each target field, and when afterId is not undefined
    * also moves it to sit after that item (null = top).
    */
-  moveTo(item: Item, targets: GroupTarget[], afterId?: string | null): Promise<boolean> {
+  moveTo(stale: Item, targets: GroupTarget[], afterId?: string | null): Promise<boolean> {
+    const item = this.live(stale);
     const project = this.project();
     if (!project) return Promise.resolve(false);
     const changes: { field: Field; local: FieldValue | undefined; remote: () => Promise<void> }[] = [];
@@ -108,7 +143,8 @@ export class ProjectEditor {
     );
   }
 
-  archive(item: Item): Promise<boolean> {
+  archive(stale: Item): Promise<boolean> {
+    const item = this.live(stale);
     const project = this.project();
     if (!project) return Promise.resolve(false);
     return this.run(
@@ -129,15 +165,14 @@ export class ProjectEditor {
     const project = this.project();
     const text = titleOrUrl.trim();
     if (!project || !text) return undefined;
-    this.pendingCount++;
     let item: Item;
     try {
-      item = isContentUrl(text) ? await this.api.addExisting(project.id, text) : await this.api.addDraft(project.id, text);
+      item = await this.enqueue(() =>
+        isContentUrl(text) ? this.api.addExisting(project.id, text) : this.api.addDraft(project.id, text),
+      );
     } catch (e) {
       this.hooks.failed(message(e), true);
       return undefined;
-    } finally {
-      this.pendingCount--;
     }
     const existing = project.items.findIndex((i) => i.id === item.id);
     if (existing >= 0) project.items[existing] = item; // adding an issue that is already in the project
@@ -149,18 +184,15 @@ export class ProjectEditor {
 
   private async run(apply: () => Undo, remote: () => Promise<void>): Promise<boolean> {
     const undo = apply();
-    this.pendingCount++;
     this.hooks.changed();
     try {
-      await remote();
+      await this.enqueue(remote);
       return true;
     } catch (e) {
       undo();
       this.hooks.changed();
       this.hooks.failed(message(e), true);
       return false;
-    } finally {
-      this.pendingCount--;
     }
   }
 }

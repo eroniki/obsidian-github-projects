@@ -36,6 +36,8 @@ export function createFieldControl(
     input.value = current;
     let last = current;
     const fire = () => {
+      // A number box reports "" for text it can't read ("-", "1e"); that is not a request to clear the field.
+      if (input.validity.badInput) return;
       if (input.value !== last) {
         last = input.value;
         commit(input.value);
@@ -51,6 +53,12 @@ export function createFieldControl(
         input.blur();
       }
     };
+    if (cancel) {
+      input.addEventListener("keydown", (e) => {
+        // Removing a focused box fires blur in Chromium, which would save what Escape meant to drop.
+        if (e.key === "Escape") last = input.value;
+      });
+    }
     el = input;
   }
 

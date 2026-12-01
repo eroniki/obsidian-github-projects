@@ -13,6 +13,11 @@ import { AddItemModal, ItemModal } from "./modals";
 
 export const VIEW_TYPE_PROJECT = "github-project-view";
 
+/** Marks a drag as one of our cards, so a file or text dragged over a column is not taken for one. */
+const DRAG_TYPE = "application/x-github-projects-item";
+/** How many times a refresh is retried when edits keep starting while it loads. */
+const MAX_LOAD_ATTEMPTS = 3;
+
 interface State {
   url?: string;
   viewNumber?: number;
@@ -57,8 +62,15 @@ export class ProjectView extends ItemView {
     this.renderQueued = true;
     window.requestAnimationFrame(() => {
       this.renderQueued = false;
+      // Rebuilding mid-drag would remove the card being dragged; dragend renders instead.
+      if (this.drag) return;
       this.render(true);
     });
+  }
+
+  /** True while the user is in the middle of something a rebuild of the view would interrupt. */
+  private busy(): boolean {
+    return this.editor.pending > 0 || !!this.drag || !!this.contentEl.querySelector(".is-editing");
   }
 
   getViewType(): string {
@@ -107,8 +119,8 @@ export class ProjectView extends ItemView {
     if (minutes > 0) {
       // Cleared in onClose and whenever the setting changes.
       this.refreshTimer = window.setInterval(() => {
-        // Don't overwrite edits that are still on their way to GitHub.
-        if (this.editor.pending === 0) void this.reload();
+        // Don't overwrite edits on their way to GitHub, or rebuild under a drag or an open cell editor.
+        if (!this.busy()) void this.reload();
       }, minutes * 60_000);
     }
   }
@@ -138,7 +150,15 @@ export class ProjectView extends ItemView {
     if (refreshButton) refreshButton.addClass("ghp-spinning");
     else this.render();
     try {
-      const loaded = await this.plugin.client().loadProject(ref);
+      // A load that overlaps a write can return the project from before that write, and showing it
+      // would make the edit jump back. Wait for writes to finish, and load again if one started meanwhile.
+      let loaded;
+      for (let attempt = 1; ; attempt++) {
+        await this.editor.settled();
+        const revision = this.editor.revision;
+        loaded = await this.plugin.client().loadProject(ref);
+        if (this.editor.revision === revision || attempt >= MAX_LOAD_ATTEMPTS) break;
+      }
       if (url !== this.url) return;
       this.project = loaded.project;
       this.viewer = loaded.viewer;
@@ -286,7 +306,7 @@ export class ProjectView extends ItemView {
           const add = colEl.createEl("button", { cls: "ghp-add-card", text: "+ Add item" });
           add.onclick = () => {
             const all = laneField && lane.key !== "__all__" ? [...targets, { field: laneField, key: lane.key }] : targets;
-            new AddItemModal(this.app, col.title, (text) => void this.editor.add(text, all)).open();
+            new AddItemModal(this.app, col.title, (text) => void this.addItem(text, all)).open();
           };
         }
       }
@@ -302,7 +322,7 @@ export class ProjectView extends ItemView {
     view: View,
   ): void {
     colEl.ondragover = (e) => {
-      if (!this.drag) return;
+      if (!this.drag || !e.dataTransfer?.types.includes(DRAG_TYPE)) return;
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
       colEl.addClass("ghp-drop-target");
@@ -315,13 +335,23 @@ export class ProjectView extends ItemView {
       colEl.removeClass("ghp-drop-target");
       const drag = this.drag;
       this.drag = undefined;
-      if (!drag) return;
+      if (!drag || !e.dataTransfer?.types.includes(DRAG_TYPE)) return;
       const all = [...targets];
       if (laneField && laneKey !== drag.laneKey) all.push({ field: laneField, key: laneKey });
       // Sorted views have no manual order, so only the column changes.
       const afterId = view.sortBy.length ? undefined : dropAnchor(list, e.clientY, drag.item.id);
       void this.editor.moveTo(drag.item, all, afterId);
     };
+  }
+
+  /** Add an item, and say so when the current view's filter hides it straight away. */
+  private async addItem(text: string, targets: GroupTarget[] = []): Promise<void> {
+    const item = await this.editor.add(text, targets);
+    const view = this.currentView();
+    if (!item || !this.project || !view) return;
+    const ctx = { viewer: this.viewer, today: localIsoDate(new Date()) };
+    const shown = applyView(this.project, view, ctx, this.quickFilter).items.some((i) => i.id === item.id);
+    if (!shown) new Notice(`Added "${item.title}", but this view's filter hides it.`, 8000);
   }
 
   private openItem(item: Item): void {
@@ -363,11 +393,13 @@ export class ProjectView extends ItemView {
     card.ondragstart = (e) => {
       this.drag = { item, laneKey };
       e.dataTransfer?.setData("text/plain", item.url ?? item.title);
+      e.dataTransfer?.setData(DRAG_TYPE, item.id);
       card.addClass("is-dragging");
     };
     card.ondragend = () => {
       card.removeClass("is-dragging");
       this.drag = undefined;
+      this.queueRender(); // picks up anything that changed while the drag held rendering back
     };
     card.oncontextmenu = (e) => this.itemMenu(e, item, project, view);
     card.onclick = (e) => {
@@ -407,7 +439,7 @@ export class ProjectView extends ItemView {
 
     const toolbar = body.createDiv({ cls: "ghp-table-toolbar" });
     const add = toolbar.createEl("button", { cls: "ghp-add-card", text: "+ Add item" });
-    add.onclick = () => new AddItemModal(this.app, "", (text) => void this.editor.add(text)).open();
+    add.onclick = () => new AddItemModal(this.app, "", (text) => void this.addItem(text)).open();
 
     const wrap = body.createDiv({ cls: "ghp-table-wrap" });
     const table = wrap.createEl("table", { cls: "ghp-table" });
