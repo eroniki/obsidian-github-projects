@@ -54,6 +54,8 @@ export type ItemType = "ISSUE" | "PULL_REQUEST" | "DRAFT_ISSUE" | "REDACTED";
 export interface Item {
   id: string;
   type: ItemType;
+  /** Node id of the underlying issue, pull request or draft issue (used to edit titles). */
+  contentId?: string;
   title: string;
   number?: number;
   url?: string;
