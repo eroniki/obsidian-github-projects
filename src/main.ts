@@ -68,7 +68,7 @@ export default class GitHubProjectsPlugin extends Plugin {
     }
     const existing = this.app.workspace
       .getLeavesOfType(VIEW_TYPE_PROJECT)
-      .find((l) => (l.view as ProjectView).getState().url === url);
+      .find((l) => l.view.getState().url === url);
     const leaf = existing ?? this.app.workspace.getLeaf("tab");
     if (!existing) await leaf.setViewState({ type: VIEW_TYPE_PROJECT, active: true, state: { url } });
     this.app.workspace.revealLeaf(leaf);

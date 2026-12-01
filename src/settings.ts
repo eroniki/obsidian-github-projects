@@ -21,6 +21,11 @@ export const DEFAULT_SETTINGS: GitHubProjectsSettings = {
   refreshMinutes: 0,
 };
 
+/** 0 (off) or at least one minute, so a typo like 0.001 can't hammer the GitHub API. */
+export function clampRefreshMinutes(n: number): number {
+  return Number.isFinite(n) && n > 0 ? Math.max(1, n) : 0;
+}
+
 export class GitHubProjectsSettingTab extends PluginSettingTab {
   constructor(app: App, private readonly plugin: GitHubProjectsPlugin) {
     super(app, plugin);
@@ -52,8 +57,7 @@ export class GitHubProjectsSettingTab extends PluginSettingTab {
       .setDesc("Minutes between automatic refreshes of open boards. 0 turns it off.")
       .addText((text) =>
         text.setValue(String(this.plugin.settings.refreshMinutes)).onChange(async (value) => {
-          const n = Number(value);
-          this.plugin.settings.refreshMinutes = Number.isFinite(n) && n >= 0 ? n : 0;
+          this.plugin.settings.refreshMinutes = clampRefreshMinutes(Number(value));
           await this.plugin.saveSettings();
         }),
       );
@@ -92,7 +96,12 @@ export class GitHubProjectsSettingTab extends PluginSettingTab {
               new Notice("That doesn't look like a GitHub project URL.");
               return;
             }
-            this.plugin.settings.projects.push({ url: draft.trim() });
+            const url = draft.trim();
+            if (this.plugin.settings.projects.some((p) => p.url === url)) {
+              new Notice("That project is already in the list.");
+              return;
+            }
+            this.plugin.settings.projects.push({ url });
             await this.plugin.saveSettings();
             this.display();
           }),
