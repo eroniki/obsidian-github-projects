@@ -132,3 +132,42 @@ describe("GitHubClient", () => {
     await expect(new GitHubClient("", missing).graphql("q", {})).rejects.toThrow(/No GitHub token/);
   });
 });
+
+describe("GitHubClient writes", () => {
+  it("sends the right mutations", async () => {
+    const sent: { query: string; variables: Record<string, unknown> }[] = [];
+    const transport: Transport = async (_u, body) => {
+      const parsed = JSON.parse(body);
+      sent.push(parsed);
+      if (parsed.query.includes("resource(url")) return { status: 200, json: { data: { resource: { id: "I_1" } } } };
+      if (parsed.query.includes("addProjectV2ItemById"))
+        return { status: 200, json: { data: { addProjectV2ItemById: { item: { id: "PVTI_9" } } } } };
+      if (parsed.query.includes("query ProjectItem("))
+        return {
+          status: 200,
+          json: { data: { node: { id: "PVTI_9", type: "ISSUE", isArchived: false, content: { id: "I_1", title: "T" }, fieldValues: { nodes: [] } } } },
+        };
+      return { status: 200, json: { data: {} } };
+    };
+    const c = new GitHubClient("t", transport);
+    await c.setFieldValue("P", "I", "F", { singleSelectOptionId: "o" });
+    await c.clearFieldValue("P", "I", "F");
+    await c.move("P", "I", null);
+    await c.setTitle("PULL_REQUEST", "PR_1", "New");
+    const added = await c.addExisting("P", "https://github.com/a/b/issues/1");
+    expect(sent[0].query).toContain("updateProjectV2ItemFieldValue");
+    expect(sent[0].variables).toEqual({ projectId: "P", itemId: "I", fieldId: "F", value: { singleSelectOptionId: "o" } });
+    expect(sent[1].query).toContain("clearProjectV2ItemFieldValue");
+    expect(sent[2].variables).toEqual({ projectId: "P", itemId: "I", afterId: null });
+    expect(sent[3].query).toContain("updatePullRequest");
+    expect(sent[3].variables).toEqual({ id: "PR_1", title: "New" });
+    expect(added).toMatchObject({ id: "PVTI_9", contentId: "I_1", title: "T" });
+  });
+
+  it("explains when a URL is not an issue or PR", async () => {
+    const transport: Transport = async () => ({ status: 200, json: { data: { resource: null } } });
+    await expect(new GitHubClient("t", transport).addExisting("P", "https://github.com/a/b/issues/404")).rejects.toThrow(
+      /Couldn't find an issue/,
+    );
+  });
+});

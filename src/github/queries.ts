@@ -48,48 +48,115 @@ export function projectMetaQuery(ref: ProjectRef): string {
 
 const VALUE_FIELD = `field { ${FIELD_REF} }`;
 
+/** Everything the plugin reads about one project item. */
+export const ITEM_FIELDS = `
+  id
+  type
+  isArchived
+  content {
+    ... on Issue {
+      id title number url state
+      repository { nameWithOwner }
+      milestone { title }
+      assignees(first: 20) { nodes { login } }
+      labels(first: 30) { nodes { name } }
+    }
+    ... on PullRequest {
+      id title number url state
+      repository { nameWithOwner }
+      milestone { title }
+      assignees(first: 20) { nodes { login } }
+      labels(first: 30) { nodes { name } }
+    }
+    ... on DraftIssue {
+      id title
+      assignees(first: 20) { nodes { login } }
+    }
+  }
+  fieldValues(first: 100) {
+    nodes {
+      __typename
+      ... on ProjectV2ItemFieldTextValue { text ${VALUE_FIELD} }
+      ... on ProjectV2ItemFieldNumberValue { number ${VALUE_FIELD} }
+      ... on ProjectV2ItemFieldDateValue { date ${VALUE_FIELD} }
+      ... on ProjectV2ItemFieldSingleSelectValue { name optionId ${VALUE_FIELD} }
+      ... on ProjectV2ItemFieldIterationValue { title iterationId startDate duration ${VALUE_FIELD} }
+    }
+  }`;
+
 /** One page of project items with their field values. */
 export const PROJECT_ITEMS_QUERY = `query ProjectItems($id: ID!, $after: String) {
   node(id: $id) {
     ... on ProjectV2 {
       items(first: 100, after: $after) {
         pageInfo { hasNextPage endCursor }
-        nodes {
-          id
-          type
-          isArchived
-          content {
-            ... on Issue {
-              title number url state
-              repository { nameWithOwner }
-              milestone { title }
-              assignees(first: 20) { nodes { login } }
-              labels(first: 30) { nodes { name } }
-            }
-            ... on PullRequest {
-              title number url state
-              repository { nameWithOwner }
-              milestone { title }
-              assignees(first: 20) { nodes { login } }
-              labels(first: 30) { nodes { name } }
-            }
-            ... on DraftIssue {
-              title
-              assignees(first: 20) { nodes { login } }
-            }
-          }
-          fieldValues(first: 100) {
-            nodes {
-              __typename
-              ... on ProjectV2ItemFieldTextValue { text ${VALUE_FIELD} }
-              ... on ProjectV2ItemFieldNumberValue { number ${VALUE_FIELD} }
-              ... on ProjectV2ItemFieldDateValue { date ${VALUE_FIELD} }
-              ... on ProjectV2ItemFieldSingleSelectValue { name optionId ${VALUE_FIELD} }
-              ... on ProjectV2ItemFieldIterationValue { title iterationId startDate duration ${VALUE_FIELD} }
-            }
-          }
-        }
+        nodes { ${ITEM_FIELDS} }
       }
     }
   }
+}`;
+
+/** A single item, used after creating or adding one. */
+export const ITEM_QUERY = `query ProjectItem($id: ID!) {
+  node(id: $id) { ... on ProjectV2Item { ${ITEM_FIELDS} } }
+}`;
+
+/* ---------- mutations ---------- */
+
+export const UPDATE_FIELD_VALUE = `mutation UpdateValue($projectId: ID!, $itemId: ID!, $fieldId: ID!, $value: ProjectV2FieldValue!) {
+  updateProjectV2ItemFieldValue(input: { projectId: $projectId, itemId: $itemId, fieldId: $fieldId, value: $value }) {
+    projectV2Item { id }
+  }
+}`;
+
+export const CLEAR_FIELD_VALUE = `mutation ClearValue($projectId: ID!, $itemId: ID!, $fieldId: ID!) {
+  clearProjectV2ItemFieldValue(input: { projectId: $projectId, itemId: $itemId, fieldId: $fieldId }) {
+    projectV2Item { id }
+  }
+}`;
+
+export const ADD_DRAFT = `mutation AddDraft($projectId: ID!, $title: String!, $body: String) {
+  addProjectV2DraftIssue(input: { projectId: $projectId, title: $title, body: $body }) {
+    projectItem { id }
+  }
+}`;
+
+export const RESOLVE_CONTENT = `query ResolveContent($url: URI!) {
+  resource(url: $url) {
+    __typename
+    ... on Issue { id }
+    ... on PullRequest { id }
+  }
+}`;
+
+export const ADD_EXISTING = `mutation AddExisting($projectId: ID!, $contentId: ID!) {
+  addProjectV2ItemById(input: { projectId: $projectId, contentId: $contentId }) {
+    item { id }
+  }
+}`;
+
+export const ARCHIVE_ITEM = `mutation Archive($projectId: ID!, $itemId: ID!) {
+  archiveProjectV2Item(input: { projectId: $projectId, itemId: $itemId }) { item { id } }
+}`;
+
+export const UNARCHIVE_ITEM = `mutation Unarchive($projectId: ID!, $itemId: ID!) {
+  unarchiveProjectV2Item(input: { projectId: $projectId, itemId: $itemId }) { item { id } }
+}`;
+
+export const MOVE_ITEM = `mutation Move($projectId: ID!, $itemId: ID!, $afterId: ID) {
+  updateProjectV2ItemPosition(input: { projectId: $projectId, itemId: $itemId, afterId: $afterId }) {
+    clientMutationId
+  }
+}`;
+
+export const UPDATE_DRAFT_TITLE = `mutation UpdateDraft($draftIssueId: ID!, $title: String!) {
+  updateProjectV2DraftIssue(input: { draftIssueId: $draftIssueId, title: $title }) { draftIssue { id } }
+}`;
+
+export const UPDATE_ISSUE_TITLE = `mutation UpdateIssue($id: ID!, $title: String!) {
+  updateIssue(input: { id: $id, title: $title }) { issue { id } }
+}`;
+
+export const UPDATE_PR_TITLE = `mutation UpdatePr($id: ID!, $title: String!) {
+  updatePullRequest(input: { pullRequestId: $id, title: $title }) { pullRequest { id } }
 }`;

@@ -78,6 +78,7 @@ export function normalizeItem(raw: Raw): Item {
   return {
     id: raw.id,
     type: (raw.type as ItemType) ?? "REDACTED",
+    contentId: c.id ?? undefined,
     title: c.title ?? "(no access)",
     number: c.number ?? undefined,
     url: c.url ?? undefined,

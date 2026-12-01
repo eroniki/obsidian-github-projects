@@ -1,6 +1,21 @@
-import type { Project } from "../model";
-import { normalizeProject } from "./normalize";
-import { PROJECT_ITEMS_QUERY, projectMetaQuery } from "./queries";
+import type { Item, ItemType, Project } from "../model";
+import { normalizeItem, normalizeProject } from "./normalize";
+import {
+  ADD_DRAFT,
+  ADD_EXISTING,
+  ARCHIVE_ITEM,
+  CLEAR_FIELD_VALUE,
+  ITEM_QUERY,
+  MOVE_ITEM,
+  PROJECT_ITEMS_QUERY,
+  projectMetaQuery,
+  RESOLVE_CONTENT,
+  UNARCHIVE_ITEM,
+  UPDATE_DRAFT_TITLE,
+  UPDATE_FIELD_VALUE,
+  UPDATE_ISSUE_TITLE,
+  UPDATE_PR_TITLE,
+} from "./queries";
 import type { ProjectRef } from "./projectUrl";
 
 export interface HttpResponse {
@@ -10,6 +25,26 @@ export interface HttpResponse {
 
 /** Minimal POST transport so the client can run inside Obsidian (requestUrl) or in tests. */
 export type Transport = (url: string, body: string, headers: Record<string, string>) => Promise<HttpResponse>;
+
+/** GitHub's ProjectV2FieldValue input: exactly one key is set. */
+export type FieldValueInput =
+  | { text: string }
+  | { number: number }
+  | { date: string }
+  | { singleSelectOptionId: string }
+  | { iterationId: string };
+
+/** The write operations the editor needs; GitHubClient implements them, tests fake them. */
+export interface ProjectApi {
+  setFieldValue(projectId: string, itemId: string, fieldId: string, value: FieldValueInput): Promise<void>;
+  clearFieldValue(projectId: string, itemId: string, fieldId: string): Promise<void>;
+  addDraft(projectId: string, title: string): Promise<Item>;
+  addExisting(projectId: string, url: string): Promise<Item>;
+  archive(projectId: string, itemId: string): Promise<void>;
+  unarchive(projectId: string, itemId: string): Promise<void>;
+  move(projectId: string, itemId: string, afterId: string | null): Promise<void>;
+  setTitle(type: ItemType, contentId: string, title: string): Promise<void>;
+}
 
 export class GitHubError extends Error {
   constructor(message: string, readonly status?: number) {
@@ -25,7 +60,7 @@ export interface LoadedProject {
 
 const MAX_ITEM_PAGES = 50; // 5,000 items is well above the per-project cap of 1,200 (or 50k on newer plans)
 
-export class GitHubClient {
+export class GitHubClient implements ProjectApi {
   constructor(
     private readonly token: string,
     private readonly transport: Transport,
@@ -65,5 +100,53 @@ export class GitHubClient {
       after = conn.pageInfo.endCursor;
     }
     return { project: normalizeProject(rawProject, items), viewer: meta?.viewer?.login ?? "" };
+  }
+
+  /* ---------- writes ---------- */
+
+  async setFieldValue(projectId: string, itemId: string, fieldId: string, value: FieldValueInput): Promise<void> {
+    await this.graphql(UPDATE_FIELD_VALUE, { projectId, itemId, fieldId, value });
+  }
+
+  async clearFieldValue(projectId: string, itemId: string, fieldId: string): Promise<void> {
+    await this.graphql(CLEAR_FIELD_VALUE, { projectId, itemId, fieldId });
+  }
+
+  async addDraft(projectId: string, title: string): Promise<Item> {
+    const data = await this.graphql(ADD_DRAFT, { projectId, title });
+    return this.fetchItem(data?.addProjectV2DraftIssue?.projectItem?.id);
+  }
+
+  async addExisting(projectId: string, url: string): Promise<Item> {
+    const resolved = await this.graphql(RESOLVE_CONTENT, { url });
+    const contentId = resolved?.resource?.id;
+    if (!contentId) throw new GitHubError(`Couldn't find an issue or pull request at ${url}`);
+    const data = await this.graphql(ADD_EXISTING, { projectId, contentId });
+    return this.fetchItem(data?.addProjectV2ItemById?.item?.id);
+  }
+
+  async archive(projectId: string, itemId: string): Promise<void> {
+    await this.graphql(ARCHIVE_ITEM, { projectId, itemId });
+  }
+
+  async unarchive(projectId: string, itemId: string): Promise<void> {
+    await this.graphql(UNARCHIVE_ITEM, { projectId, itemId });
+  }
+
+  async move(projectId: string, itemId: string, afterId: string | null): Promise<void> {
+    await this.graphql(MOVE_ITEM, { projectId, itemId, afterId });
+  }
+
+  async setTitle(type: ItemType, contentId: string, title: string): Promise<void> {
+    const doc = type === "DRAFT_ISSUE" ? UPDATE_DRAFT_TITLE : type === "PULL_REQUEST" ? UPDATE_PR_TITLE : UPDATE_ISSUE_TITLE;
+    const vars = type === "DRAFT_ISSUE" ? { draftIssueId: contentId, title } : { id: contentId, title };
+    await this.graphql(doc, vars);
+  }
+
+  private async fetchItem(id: string | undefined): Promise<Item> {
+    if (!id) throw new GitHubError("GitHub didn't return the new item");
+    const data = await this.graphql(ITEM_QUERY, { id });
+    if (!data?.node) throw new GitHubError("Couldn't load the new item");
+    return normalizeItem(data.node);
   }
 }

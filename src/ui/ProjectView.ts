@@ -1,10 +1,15 @@
-import { ItemView, setIcon, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
+import { ItemView, Menu, Notice, setIcon, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type GitHubProjectsPlugin from "../main";
 import type { Field, Item, Project, View } from "../model";
 import { parseProjectUrl } from "../github/projectUrl";
 import { applyView, boardColumnField, fieldById, groupItems, visibleFields, type Group } from "../views/layout";
 import { clampRefreshMinutes } from "../settings";
 import { displayValue, isEmpty, localIsoDate } from "../views/values";
+import type { ProjectApi } from "../github/client";
+import { ProjectEditor, type GroupTarget } from "../edit/ProjectEditor";
+import { isEditable, rawForGroupKey } from "../edit/fieldInput";
+import { createFieldControl } from "./controls";
+import { AddItemModal, ItemModal } from "./modals";
 
 export const VIEW_TYPE_PROJECT = "github-project-view";
 
@@ -23,9 +28,37 @@ export class ProjectView extends ItemView {
   private inFlight?: Promise<void>;
   private quickFilter = "";
   private refreshTimer?: number;
+  private renderQueued = false;
+  private drag?: { item: Item; laneKey: string };
+  readonly editor: ProjectEditor;
 
   constructor(leaf: WorkspaceLeaf, private readonly plugin: GitHubProjectsPlugin) {
     super(leaf);
+    // Always write with the current token, even if it changes while the tab is open.
+    const api = new Proxy({} as ProjectApi, {
+      get: (_t, prop: keyof ProjectApi) => {
+        const client = this.plugin.client();
+        return (client[prop] as (...a: unknown[]) => unknown).bind(client);
+      },
+    });
+    this.editor = new ProjectEditor(api, () => this.project, {
+      changed: () => this.queueRender(),
+      failed: (message, fromGitHub) => {
+        new Notice(fromGitHub ? `GitHub didn't accept the change: ${message}` : message, 8000);
+        // A multi-step write may have half-applied on GitHub; reload to show the truth.
+        if (fromGitHub) void this.reload();
+      },
+    });
+  }
+
+  /** Coalesce bursts of edits into one re-render per frame. */
+  private queueRender(): void {
+    if (this.renderQueued) return;
+    this.renderQueued = true;
+    window.requestAnimationFrame(() => {
+      this.renderQueued = false;
+      this.render(true);
+    });
   }
 
   getViewType(): string {
@@ -73,7 +106,10 @@ export class ProjectView extends ItemView {
     const minutes = clampRefreshMinutes(this.plugin.settings.refreshMinutes);
     if (minutes > 0) {
       // Cleared in onClose and whenever the setting changes.
-      this.refreshTimer = window.setInterval(() => void this.reload(), minutes * 60_000);
+      this.refreshTimer = window.setInterval(() => {
+        // Don't overwrite edits that are still on their way to GitHub.
+        if (this.editor.pending === 0) void this.reload();
+      }, minutes * 60_000);
     }
   }
 
@@ -242,17 +278,109 @@ export class ProjectView extends ItemView {
         const colEl = board.createDiv({ cls: "ghp-column" });
         groupHeader(colEl, col, "ghp-column-header");
         const list = colEl.createDiv({ cls: "ghp-cards" });
-        for (const item of col.items) this.renderCard(list, item, cardFields);
+        const targets: GroupTarget[] = [];
+        if (columnField) targets.push({ field: columnField, key: col.key });
+        for (const item of col.items) this.renderCard(list, item, cardFields, project, view, lane.key);
+        this.makeDropZone(colEl, list, targets, laneField, lane.key, view);
+        if (canAddTo(targets) && (!laneField || rawForGroupKey(laneField, lane.key) !== null)) {
+          const add = colEl.createEl("button", { cls: "ghp-add-card", text: "+ Add item" });
+          add.onclick = () => {
+            const all = laneField && lane.key !== "__all__" ? [...targets, { field: laneField, key: lane.key }] : targets;
+            new AddItemModal(this.app, col.title, (text) => void this.editor.add(text, all)).open();
+          };
+        }
       }
     }
   }
 
-  private renderCard(parent: HTMLElement, item: Item, fields: Field[]): void {
-    const card = parent.createDiv({ cls: "ghp-card" });
+  private makeDropZone(
+    colEl: HTMLElement,
+    list: HTMLElement,
+    targets: GroupTarget[],
+    laneField: Field | undefined,
+    laneKey: string,
+    view: View,
+  ): void {
+    colEl.ondragover = (e) => {
+      if (!this.drag) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      colEl.addClass("ghp-drop-target");
+    };
+    colEl.ondragleave = (e) => {
+      if (!colEl.contains(e.relatedTarget as Node | null)) colEl.removeClass("ghp-drop-target");
+    };
+    colEl.ondrop = (e) => {
+      e.preventDefault();
+      colEl.removeClass("ghp-drop-target");
+      const drag = this.drag;
+      this.drag = undefined;
+      if (!drag) return;
+      const all = [...targets];
+      if (laneField && laneKey !== drag.laneKey) all.push({ field: laneField, key: laneKey });
+      // Sorted views have no manual order, so only the column changes.
+      const afterId = view.sortBy.length ? undefined : dropAnchor(list, e.clientY, drag.item.id);
+      void this.editor.moveTo(drag.item, all, afterId);
+    };
+  }
+
+  private openItem(item: Item): void {
+    if (this.project) new ItemModal(this.app, this.project, item, this.editor).open();
+  }
+
+  private itemMenu(e: MouseEvent, item: Item, project: Project, view: View): void {
+    e.preventDefault();
+    const menu = new Menu();
+    menu.addItem((i) => i.setTitle("Edit…").setIcon("pencil").onClick(() => this.openItem(item)));
+    if (item.url) menu.addItem((i) => i.setTitle("Open on GitHub").setIcon("github").onClick(() => window.open(item.url)));
+    const columnField = view.layout === "board" ? boardColumnField(project, view) : undefined;
+    if (columnField && isEditable(columnField)) {
+      menu.addSeparator();
+      const current = item.values[columnField.id];
+      const choices = columnField.options?.map((o) => ({ key: o.id, title: o.name })) ??
+        columnField.iterations?.filter((it) => !it.completed).map((it) => ({ key: it.id, title: it.title })) ?? [];
+      for (const c of [{ key: "__none__", title: `No ${columnField.name}` }, ...choices]) {
+        const selected =
+          c.key === "__none__"
+            ? !current
+            : (current?.kind === "singleSelect" && current.optionId === c.key) ||
+              (current?.kind === "iteration" && current.iterationId === c.key);
+        menu.addItem((i) =>
+          i
+            .setTitle(`Move to ${c.title}`)
+            .setChecked(selected)
+            .onClick(() => void this.editor.moveTo(item, [{ field: columnField, key: c.key }])),
+        );
+      }
+    }
+    menu.addSeparator();
+    menu.addItem((i) => i.setTitle("Archive").setIcon("archive").onClick(() => void this.editor.archive(item)));
+    menu.showAtMouseEvent(e);
+  }
+
+  private renderCard(parent: HTMLElement, item: Item, fields: Field[], project: Project, view: View, laneKey: string): void {
+    const card = parent.createDiv({ cls: "ghp-card", attr: { "data-item-id": item.id, draggable: "true" } });
+    card.ondragstart = (e) => {
+      this.drag = { item, laneKey };
+      e.dataTransfer?.setData("text/plain", item.url ?? item.title);
+      card.addClass("is-dragging");
+    };
+    card.ondragend = () => {
+      card.removeClass("is-dragging");
+      this.drag = undefined;
+    };
+    card.oncontextmenu = (e) => this.itemMenu(e, item, project, view);
+    card.onclick = (e) => {
+      if ((e.target as HTMLElement).closest("a, button")) return;
+      this.openItem(item);
+    };
     const top = card.createDiv({ cls: "ghp-card-meta" });
     setIcon(top.createSpan({ cls: `ghp-state ${stateClass(item)}` }), stateIcon(item));
     if (item.repository) top.createSpan({ text: `${item.repository.split("/")[1]} #${item.number}` });
     else top.createSpan({ text: item.type === "DRAFT_ISSUE" ? "Draft" : "Private" });
+    const more = top.createEl("button", { cls: "clickable-icon ghp-card-more", attr: { "aria-label": "Item actions" } });
+    setIcon(more, "more-horizontal");
+    more.onclick = (e) => this.itemMenu(e, item, project, view);
 
     const title = card.createDiv({ cls: "ghp-card-title" });
     if (item.url) title.createEl("a", { text: item.title, href: item.url });
@@ -277,6 +405,10 @@ export class ProjectView extends ItemView {
     const groupField = view.groupBy.map((id) => fieldById(project, id)).find(Boolean);
     const groups = groupField ? groupItems(items, groupField) : [{ key: "__all__", title: "", items } as Group];
 
+    const toolbar = body.createDiv({ cls: "ghp-table-toolbar" });
+    const add = toolbar.createEl("button", { cls: "ghp-add-card", text: "+ Add item" });
+    add.onclick = () => new AddItemModal(this.app, "", (text) => void this.editor.add(text)).open();
+
     const wrap = body.createDiv({ cls: "ghp-table-wrap" });
     const table = wrap.createEl("table", { cls: "ghp-table" });
     const head = table.createEl("thead").createEl("tr");
@@ -291,14 +423,36 @@ export class ProjectView extends ItemView {
       }
       for (const item of g.items) {
         const tr = tbody.createEl("tr");
+        tr.oncontextmenu = (e) => this.itemMenu(e, item, project, view);
         for (const c of cols) {
           const td = tr.createEl("td");
           if (c.dataType === "TITLE") {
             setIcon(td.createSpan({ cls: `ghp-state ${stateClass(item)}` }), stateIcon(item));
             if (item.url) td.createEl("a", { text: item.title, href: item.url });
             else td.createSpan({ text: item.title });
+            const edit = td.createEl("button", { cls: "clickable-icon ghp-row-edit", attr: { "aria-label": "Edit item" } });
+            setIcon(edit, "pencil");
+            edit.onclick = () => this.openItem(item);
           } else if (c.dataType === "LABELS") {
             for (const l of item.labels) td.createSpan({ cls: "ghp-label", text: l });
+          } else if (isEditable(c)) {
+            td.addClass("ghp-editable");
+            td.setText(displayValue(item, c));
+            td.onclick = () => {
+              if (td.hasClass("is-editing")) return;
+              td.addClass("is-editing");
+              td.empty();
+              const control = createFieldControl(
+                td,
+                c,
+                item,
+                (raw) => void this.editor.setValue(item, c, raw),
+                () => this.render(true),
+              );
+              control.focus();
+              // Leaving the cell without a change puts the plain value back.
+              control.addEventListener("blur", () => window.setTimeout(() => this.queueRender(), 0));
+            };
           } else {
             td.setText(displayValue(item, c));
           }
@@ -330,4 +484,22 @@ function stateIcon(item: Item): string {
 function stateClass(item: Item): string {
   if (item.type === "DRAFT_ISSUE" || item.type === "REDACTED") return "is-draft";
   return `is-${(item.state ?? "open").toLowerCase()}`;
+}
+
+/** Id of the card the dragged one should follow, given the drop height (null = top of the column). */
+function dropAnchor(list: HTMLElement, clientY: number, draggedId: string): string | null {
+  let anchor: string | null = null;
+  for (const el of Array.from(list.querySelectorAll<HTMLElement>(".ghp-card"))) {
+    const id = el.dataset.itemId;
+    if (!id || id === draggedId) continue;
+    const box = el.getBoundingClientRect();
+    if (clientY < box.top + box.height / 2) break;
+    anchor = id;
+  }
+  return anchor;
+}
+
+/** A column can take new items when every field that defines it is writable. */
+function canAddTo(targets: GroupTarget[]): boolean {
+  return targets.every((t) => rawForGroupKey(t.field, t.key) !== null);
 }
