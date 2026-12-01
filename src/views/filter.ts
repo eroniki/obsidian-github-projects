@@ -33,13 +33,13 @@ export interface CompiledFilter {
 export function tokenize(input: string): string[] {
   const out: string[] = [];
   let cur = "";
-  let quote: string | null = null;
+  let quoted = false;
   for (const ch of input) {
-    if (quote) {
-      if (ch === quote) quote = null;
-      else cur += ch;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
+    // Only double quotes group words, as on GitHub. An apostrophe is an ordinary character ("don't").
+    if (ch === '"') {
+      quoted = !quoted;
+    } else if (quoted) {
+      cur += ch;
     } else if (/\s/.test(ch)) {
       if (cur) out.push(cur);
       cur = "";
@@ -70,6 +70,16 @@ function splitValues(s: string): string[] {
 }
 
 export const normName = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
+
+/** Singular spellings GitHub accepts in no:/has: for the built-in fields. */
+const FIELD_ALIASES: Record<string, string> = {
+  assignee: "assignees",
+  label: "labels",
+  repo: "repository",
+  reviewer: "reviewers",
+};
+
+const IS_QUALIFIERS = new Set(["open", "closed", "merged", "draft", "issue", "pr", "archived"]);
 
 function wildcard(pattern: string): (s: string) => boolean {
   const p = pattern.toLowerCase();
@@ -144,6 +154,8 @@ export function compileFilter(filter: string, ctx: FilterContext): CompiledFilte
   let includesArchived = false;
 
   for (const term of terms) {
+    // "status:" with nothing after it is a term still being typed, not an error.
+    if (term.key && term.values.length === 0) continue;
     const p = compileTerm(term);
     if (!p) {
       unsupported.push(term.raw);
@@ -158,11 +170,13 @@ export function compileFilter(filter: string, ctx: FilterContext): CompiledFilte
       return (i) => i.title.toLowerCase().includes(needle);
     }
     const vals = term.values;
-    if (vals.length === 0) return null;
     switch (term.key) {
-      case "is":
-        if (vals.some((v) => v.toLowerCase() === "archived") && !term.negate) includesArchived = true;
-        return (i) => vals.some((v) => isQualifier(i, v.toLowerCase()));
+      case "is": {
+        const qs = vals.map((v) => v.toLowerCase());
+        if (qs.some((q) => !IS_QUALIFIERS.has(q))) return null;
+        if (qs.includes("archived") && !term.negate) includesArchived = true;
+        return (i) => qs.some((q) => isQualifier(i, q));
+      }
       case "no":
       case "has": {
         const fields = vals.map((v) => lookupField(v));
@@ -204,7 +218,8 @@ export function compileFilter(filter: string, ctx: FilterContext): CompiledFilte
   }
 
   function lookupField(name: string): Field | undefined {
-    return fieldByName.get(normName(name));
+    const key = normName(name);
+    return fieldByName.get(key) ?? fieldByName.get(FIELD_ALIASES[key] ?? "");
   }
 
   function matchField(item: Item, field: Field, value: string): boolean {
@@ -253,6 +268,6 @@ function isQualifier(item: Item, q: string): boolean {
     case "archived":
       return item.archived;
     default:
-      return true;
+      return false;
   }
 }

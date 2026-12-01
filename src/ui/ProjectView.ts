@@ -3,7 +3,8 @@ import type GitHubProjectsPlugin from "../main";
 import type { Field, Item, Project, View } from "../model";
 import { parseProjectUrl } from "../github/projectUrl";
 import { applyView, boardColumnField, fieldById, groupItems, visibleFields, type Group } from "../views/layout";
-import { displayValue, isEmpty, isoDate } from "../views/values";
+import { clampRefreshMinutes } from "../settings";
+import { displayValue, isEmpty, localIsoDate } from "../views/values";
 
 export const VIEW_TYPE_PROJECT = "github-project-view";
 
@@ -19,6 +20,7 @@ export class ProjectView extends ItemView {
   private viewer = "";
   private error?: string;
   private loading = false;
+  private inFlight?: Promise<void>;
   private quickFilter = "";
   private refreshTimer?: number;
 
@@ -48,6 +50,10 @@ export class ProjectView extends ItemView {
     const ref = parseProjectUrl(this.url);
     this.viewNumber = state.viewNumber ?? ref?.view ?? this.viewNumber;
     await super.setState(state, result);
+    if (changed) {
+      this.project = undefined;
+      this.error = undefined;
+    }
     if (changed) await this.reload();
     else this.render();
   }
@@ -64,24 +70,40 @@ export class ProjectView extends ItemView {
   scheduleRefresh(): void {
     if (this.refreshTimer) window.clearInterval(this.refreshTimer);
     this.refreshTimer = undefined;
-    const minutes = this.plugin.settings.refreshMinutes;
+    const minutes = clampRefreshMinutes(this.plugin.settings.refreshMinutes);
     if (minutes > 0) {
+      // Cleared in onClose and whenever the setting changes.
       this.refreshTimer = window.setInterval(() => void this.reload(), minutes * 60_000);
-      this.registerInterval(this.refreshTimer);
     }
   }
 
-  async reload(): Promise<void> {
-    const ref = parseProjectUrl(this.url);
+  /** Load the project from GitHub. Calls made while a load is running share that load. */
+  reload(): Promise<void> {
+    this.inFlight ??= (async () => {
+      let url: string;
+      do {
+        url = this.url;
+        await this.fetchProject(url);
+      } while (url !== this.url); // the tab was pointed at another project meanwhile
+    })().finally(() => (this.inFlight = undefined));
+    return this.inFlight;
+  }
+
+  private async fetchProject(url: string): Promise<void> {
+    const ref = parseProjectUrl(url);
     if (!ref) {
       this.error = this.url ? `Not a GitHub project URL: ${this.url}` : "No project selected.";
       this.render();
       return;
     }
     this.loading = true;
-    this.render();
+    // A board that is already on screen stays put while it refreshes; only the button spins.
+    const refreshButton = this.project ? this.contentEl.querySelector(".ghp-refresh") : null;
+    if (refreshButton) refreshButton.addClass("ghp-spinning");
+    else this.render();
     try {
       const loaded = await this.plugin.client().loadProject(ref);
+      if (url !== this.url) return;
       this.project = loaded.project;
       this.viewer = loaded.viewer;
       this.error = undefined;
@@ -90,10 +112,10 @@ export class ProjectView extends ItemView {
         this.viewNumber = undefined;
       }
     } catch (e) {
-      this.error = e instanceof Error ? e.message : String(e);
+      if (url === this.url) this.error = e instanceof Error ? e.message : String(e);
     } finally {
       this.loading = false;
-      this.render();
+      this.render(true);
     }
   }
 
@@ -102,8 +124,29 @@ export class ProjectView extends ItemView {
     return views.find((v) => v.number === this.viewNumber) ?? views[0];
   }
 
-  render(): void {
+  /** Rebuild the view. With keepPlace, the scroll position and filter box focus survive (used by refresh). */
+  render(keepPlace = false): void {
     const root = this.contentEl;
+    const oldBody = keepPlace ? root.querySelector(".ghp-body") : null;
+    const oldInput = keepPlace ? root.querySelector<HTMLInputElement>(".ghp-quick-filter") : null;
+    const place = oldBody && { top: oldBody.scrollTop, left: oldBody.scrollLeft };
+    const caret = oldInput && oldInput === root.ownerDocument.activeElement ? oldInput.selectionStart : null;
+    this.build(root);
+    if (place) {
+      const body = root.querySelector(".ghp-body");
+      if (body) {
+        body.scrollTop = place.top;
+        body.scrollLeft = place.left;
+      }
+    }
+    if (caret !== null) {
+      const input = root.querySelector<HTMLInputElement>(".ghp-quick-filter");
+      input?.focus();
+      input?.setSelectionRange(caret, caret);
+    }
+  }
+
+  private build(root: HTMLElement): void {
     root.empty();
     root.addClass("ghp-root");
 
@@ -168,7 +211,7 @@ export class ProjectView extends ItemView {
 
   private renderBody(body: HTMLElement, project: Project, view: View): void {
     body.empty();
-    const { items, filter } = applyView(project, view, { viewer: this.viewer, today: isoDate(new Date()) }, this.quickFilter);
+    const { items, filter } = applyView(project, view, { viewer: this.viewer, today: localIsoDate(new Date()) }, this.quickFilter);
     if (filter.unsupported.length) {
       body.createDiv({
         cls: "ghp-warning",
@@ -209,7 +252,7 @@ export class ProjectView extends ItemView {
     const top = card.createDiv({ cls: "ghp-card-meta" });
     setIcon(top.createSpan({ cls: `ghp-state ${stateClass(item)}` }), stateIcon(item));
     if (item.repository) top.createSpan({ text: `${item.repository.split("/")[1]} #${item.number}` });
-    else top.createSpan({ text: "Draft" });
+    else top.createSpan({ text: item.type === "DRAFT_ISSUE" ? "Draft" : "Private" });
 
     const title = card.createDiv({ cls: "ghp-card-title" });
     if (item.url) title.createEl("a", { text: item.title, href: item.url });
@@ -279,11 +322,12 @@ function layoutIcon(layout: View["layout"]): string {
 
 function stateIcon(item: Item): string {
   if (item.type === "DRAFT_ISSUE") return "circle-dashed";
+  if (item.type === "REDACTED") return "lock";
   if (item.type === "PULL_REQUEST") return item.state === "MERGED" ? "git-merge" : "git-pull-request";
   return item.state === "CLOSED" ? "check-circle" : "circle-dot";
 }
 
 function stateClass(item: Item): string {
-  if (item.type === "DRAFT_ISSUE") return "is-draft";
+  if (item.type === "DRAFT_ISSUE" || item.type === "REDACTED") return "is-draft";
   return `is-${(item.state ?? "open").toLowerCase()}`;
 }

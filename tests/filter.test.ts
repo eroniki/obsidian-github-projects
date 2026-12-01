@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compileFilter, resolveDate, tokenize } from "../src/views/filter";
+import { localIsoDate } from "../src/views/values";
 import { makeProject } from "./fixtures";
 
 const project = makeProject();
@@ -49,8 +50,29 @@ describe("filter", () => {
     expect(f.unsupported).toEqual(["updated:>@today-1w"]);
     expect(project.items.filter(f.test).map((i) => i.id)).toEqual(["b"]);
   });
+  it("accepts GitHub's singular names in no: and has:", () => {
+    expect(ids("no:assignee")).toEqual(["b", "d"]);
+    expect(ids("has:label")).toEqual(["a", "b"]);
+    expect(ids("-no:assignee")).toEqual(["a", "c"]);
+    expect(compileFilter("no:assignee has:label", ctx).unsupported).toEqual([]);
+  });
+  it("reports unknown is: values instead of matching everything or nothing", () => {
+    expect(compileFilter("is:blocked", ctx).unsupported).toEqual(["is:blocked"]);
+    expect(ids("-is:blocked")).toEqual(["a", "b", "c", "d"]);
+  });
+  it("treats apostrophes as text and skips half-typed terms", () => {
+    expect(tokenize("don't panic")).toEqual(["don't", "panic"]);
+    const f = compileFilter("status:", ctx);
+    expect(f.unsupported).toEqual([]);
+    expect(project.items.filter(f.test).map((i) => i.id)).toEqual(["a", "b", "c", "d"]);
+  });
   it("resolves relative dates", () => {
     expect(resolveDate("@today+1m", "2026-12-01")).toBe("2027-01-01");
     expect(resolveDate("@today-2w", "2026-12-01")).toBe("2026-11-17");
+  });
+  it("takes today from the local calendar, not UTC", () => {
+    // 23:30 local time on Dec 1 is still Dec 1 for the user, whatever the UTC date is.
+    expect(localIsoDate(new Date(2026, 11, 1, 23, 30))).toBe("2026-12-01");
+    expect(localIsoDate(new Date(2026, 0, 5, 0, 15))).toBe("2026-01-05");
   });
 });

@@ -77,6 +77,12 @@ export function isoDate(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** The calendar day in the user's own time zone, so @today and @current don't flip at midnight UTC. */
+export function localIsoDate(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 export function iterationContains(it: Iteration, day: string): boolean {
   const start = Date.parse(it.startDate);
   const t = Date.parse(day);
