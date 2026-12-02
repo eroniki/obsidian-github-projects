@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { GitHubClient, type Transport } from "../src/github/client";
 
+/** The JSON body GitHubClient posts. */
+type GqlBody = { query: string; variables: Record<string, unknown> };
+
 const meta = {
   data: {
     viewer: { login: "eroniki" },
@@ -92,7 +95,7 @@ describe("GitHubClient", () => {
   it("loads metadata and paginates items", async () => {
     const calls: { variables: Record<string, unknown>; auth: string }[] = [];
     const transport: Transport = async (_url, body, headers) => {
-      const { variables } = JSON.parse(body);
+      const { variables } = JSON.parse(body) as GqlBody;
       calls.push({ variables, auth: headers.Authorization });
       if (calls.length === 1) return { status: 200, json: meta };
       return { status: 200, json: variables.after ? page(["b"], false) : page(["a"], true) };
@@ -137,7 +140,7 @@ describe("GitHubClient writes", () => {
   it("sends the right mutations", async () => {
     const sent: { query: string; variables: Record<string, unknown> }[] = [];
     const transport: Transport = async (_u, body) => {
-      const parsed = JSON.parse(body);
+      const parsed = JSON.parse(body) as GqlBody;
       sent.push(parsed);
       if (parsed.query.includes("resource(url")) return { status: 200, json: { data: { resource: { id: "I_1" } } } };
       if (parsed.query.includes("addProjectV2ItemById"))

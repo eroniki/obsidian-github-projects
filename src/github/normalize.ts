@@ -1,26 +1,25 @@
-import type { Field, FieldValue, IssueRef, Item, ItemType, Project, Relations, View, ViewLayout } from "../model";
+import type { Field, FieldValue, IssueRef, Item, ItemType, Iteration, Project, Relations, View, ViewLayout } from "../model";
+import type { RawConnection, RawField, RawFieldValue, RawItem, RawIteration, RawProject, RawRef, RawView } from "./raw";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-type Raw = any;
+const nodes = <T>(conn: RawConnection<T> | null | undefined): T[] =>
+  (conn?.nodes ?? []).filter((n): n is T => n != null);
 
-const nodes = (conn: Raw): Raw[] => (conn?.nodes ?? []).filter((n: Raw) => n != null);
-
-export function normalizeField(raw: Raw): Field | null {
+export function normalizeField(raw: RawField | null | undefined): Field | null {
   if (!raw?.id) return null;
-  const field: Field = { id: raw.id, name: raw.name, dataType: raw.dataType };
+  const field: Field = { id: raw.id, name: raw.name ?? "", dataType: raw.dataType ?? "" };
   if (Array.isArray(raw.options)) {
-    field.options = raw.options.map((o: Raw) => ({ id: o.id, name: o.name, color: o.color }));
+    field.options = raw.options.map((o) => ({ id: o.id, name: o.name, color: o.color }));
   }
   if (raw.configuration) {
-    const active = (raw.configuration.iterations ?? []).map((i: Raw) => ({ ...pickIteration(i), completed: false }));
-    const done = (raw.configuration.completedIterations ?? []).map((i: Raw) => ({ ...pickIteration(i), completed: true }));
+    const active = (raw.configuration.iterations ?? []).map((i) => pickIteration(i, false));
+    const done = (raw.configuration.completedIterations ?? []).map((i) => pickIteration(i, true));
     field.iterations = [...done, ...active].sort((a, b) => a.startDate.localeCompare(b.startDate));
   }
   return field;
 }
 
-function pickIteration(i: Raw) {
-  return { id: i.id, title: i.title, startDate: i.startDate, duration: i.duration };
+function pickIteration(i: RawIteration, completed: boolean): Iteration {
+  return { id: i.id, title: i.title, startDate: i.startDate, duration: i.duration, completed };
 }
 
 const LAYOUTS: Record<string, ViewLayout> = {
@@ -29,26 +28,29 @@ const LAYOUTS: Record<string, ViewLayout> = {
   ROADMAP_LAYOUT: "roadmap",
 };
 
-export function normalizeView(raw: Raw): View {
-  const ids = (conn: Raw) => nodes(conn).map((n: Raw) => n.id).filter(Boolean);
+export function normalizeView(raw: RawView): View {
+  const ids = (conn: RawView["fields"]) =>
+    nodes(conn)
+      .map((n) => n.id)
+      .filter((id): id is string => !!id);
   return {
     id: raw.id,
     number: raw.number,
     name: raw.name,
-    layout: LAYOUTS[raw.layout] ?? "table",
+    layout: LAYOUTS[raw.layout ?? ""] ?? "table",
     filter: raw.filter ?? "",
     groupBy: ids(raw.groupByFields),
     verticalGroupBy: ids(raw.verticalGroupByFields),
-    sortBy: nodes(raw.sortByFields)
-      .filter((s: Raw) => s.field?.id)
-      .map((s: Raw) => ({ fieldId: s.field.id, direction: s.direction === "DESC" ? "DESC" : "ASC" })),
+    sortBy: nodes(raw.sortByFields).flatMap((s) =>
+      s.field?.id ? [{ fieldId: s.field.id, direction: s.direction === "DESC" ? ("DESC" as const) : ("ASC" as const) }] : [],
+    ),
     visibleFields: ids(raw.fields),
   };
 }
 
-export function normalizeFieldValue(raw: Raw): [string, FieldValue] | null {
+export function normalizeFieldValue(raw: RawFieldValue | null | undefined): [string, FieldValue] | null {
   const fieldId = raw?.field?.id;
-  if (!fieldId) return null;
+  if (!raw || !fieldId) return null;
   switch (raw.__typename) {
     case "ProjectV2ItemFieldTextValue":
       return [fieldId, { kind: "text", text: raw.text ?? "" }];
@@ -57,18 +59,24 @@ export function normalizeFieldValue(raw: Raw): [string, FieldValue] | null {
     case "ProjectV2ItemFieldDateValue":
       return raw.date ? [fieldId, { kind: "date", date: raw.date.slice(0, 10) }] : null;
     case "ProjectV2ItemFieldSingleSelectValue":
-      return [fieldId, { kind: "singleSelect", optionId: raw.optionId, name: raw.name }];
+      return [fieldId, { kind: "singleSelect", optionId: raw.optionId ?? "", name: raw.name ?? "" }];
     case "ProjectV2ItemFieldIterationValue":
       return [
         fieldId,
-        { kind: "iteration", iterationId: raw.iterationId, title: raw.title, startDate: raw.startDate, duration: raw.duration },
+        {
+          kind: "iteration",
+          iterationId: raw.iterationId ?? "",
+          title: raw.title ?? "",
+          startDate: raw.startDate ?? "",
+          duration: raw.duration ?? 0,
+        },
       ];
     default:
       return null;
   }
 }
 
-function normalizeRef(raw: Raw): IssueRef | undefined {
+function normalizeRef(raw: RawRef | null | undefined): IssueRef | undefined {
   if (!raw?.title && !raw?.url) return undefined;
   return {
     type: raw.__typename === "PullRequest" ? "PULL_REQUEST" : "ISSUE",
@@ -80,12 +88,16 @@ function normalizeRef(raw: Raw): IssueRef | undefined {
   };
 }
 
-const refs = (conn: Raw): IssueRef[] => nodes(conn).map(normalizeRef).filter((r): r is IssueRef => !!r);
+const refs = (conn: RawConnection<RawRef> | null | undefined): IssueRef[] =>
+  nodes(conn)
+    .map(normalizeRef)
+    .filter((r): r is IssueRef => !!r);
+
+const RELATION_KEYS = ["parent", "subIssues", "blockedBy", "blocking", "closedByPullRequestsReferences", "closingIssuesReferences"];
 
 /** Relations, when the query asked for them (it doesn't on servers that lack these fields). */
-export function normalizeRelations(c: Raw): Relations | undefined {
-  const asked = ["parent", "subIssues", "blockedBy", "blocking", "closedByPullRequestsReferences", "closingIssuesReferences"];
-  if (!asked.some((k) => k in c)) return undefined;
+export function normalizeRelations(c: RawItem["content"]): Relations | undefined {
+  if (!c || !RELATION_KEYS.some((k) => k in c)) return undefined;
   return {
     parent: normalizeRef(c.parent),
     subIssues: refs(c.subIssues),
@@ -95,7 +107,10 @@ export function normalizeRelations(c: Raw): Relations | undefined {
   };
 }
 
-export function normalizeItem(raw: Raw): Item {
+const ITEM_TYPES: readonly string[] = ["ISSUE", "PULL_REQUEST", "DRAFT_ISSUE", "REDACTED"] satisfies ItemType[];
+const isItemType = (t: string | null | undefined): t is ItemType => !!t && ITEM_TYPES.includes(t);
+
+export function normalizeItem(raw: RawItem): Item {
   const c = raw.content ?? {};
   const values: Record<string, FieldValue> = {};
   for (const fv of nodes(raw.fieldValues)) {
@@ -104,7 +119,7 @@ export function normalizeItem(raw: Raw): Item {
   }
   return {
     id: raw.id,
-    type: (raw.type as ItemType) ?? "REDACTED",
+    type: isItemType(raw.type) ? raw.type : "REDACTED",
     contentId: c.id ?? undefined,
     title: c.title ?? "(no access)",
     number: c.number ?? undefined,
@@ -113,22 +128,26 @@ export function normalizeItem(raw: Raw): Item {
     state: c.state ?? c.prState ?? undefined,
     repository: c.repository?.nameWithOwner ?? undefined,
     milestone: c.milestone?.title ?? undefined,
-    assignees: nodes(c.assignees).map((a: Raw) => a.login),
-    labels: nodes(c.labels).map((l: Raw) => l.name),
+    assignees: nodes(c.assignees).map((a) => a.login),
+    labels: nodes(c.labels).map((l) => l.name),
     archived: !!raw.isArchived,
     values,
     relations: normalizeRelations(c),
   };
 }
 
-export function normalizeProject(rawProject: Raw, rawItems: Raw[]): Project {
+export function normalizeProject(rawProject: RawProject, rawItems: RawItem[]): Project {
   return {
     id: rawProject.id,
     title: rawProject.title,
     url: rawProject.url,
     shortDescription: rawProject.shortDescription ?? undefined,
-    fields: nodes(rawProject.fields).map(normalizeField).filter((f): f is Field => f !== null),
-    views: nodes(rawProject.views).map(normalizeView).sort((a, b) => a.number - b.number),
+    fields: nodes(rawProject.fields)
+      .map(normalizeField)
+      .filter((f): f is Field => f !== null),
+    views: nodes(rawProject.views)
+      .map(normalizeView)
+      .sort((a, b) => a.number - b.number),
     items: rawItems.map(normalizeItem),
   };
 }

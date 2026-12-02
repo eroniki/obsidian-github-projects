@@ -11,6 +11,9 @@ import { layoutGraph, layoutCluster } from "../src/graph/graphLayout";
 import { colorGroups, colorOf, colorTargets, hexToRgb, mergeColorGroups } from "../src/graph/graphColors";
 import { makeProject } from "./fixtures";
 
+/** The JSON body GitHubClient posts. */
+type GqlBody = { query: string; variables: Record<string, unknown> };
+
 const URL = "https://github.com/users/eroniki/projects/1";
 const ref = (number: number, title = `Issue ${number}`, repository = "eroniki/app", state = "OPEN"): IssueRef => ({
   type: "ISSUE",
@@ -135,13 +138,13 @@ describe("relations", () => {
   it("falls back to a query without relations on servers that lack them", async () => {
     const queries: string[] = [];
     const transport: Transport = async (_u, body) => {
-      const { query } = JSON.parse(body);
+      const { query } = JSON.parse(body) as GqlBody;
       queries.push(query);
       if (query.includes("blockedBy")) return { status: 200, json: { errors: [{ message: "Field 'blockedBy' doesn't exist on type 'Issue'" }] } };
       return { status: 200, json: { data: { node: { id: "PVTI_1", type: "ISSUE", isArchived: false, content: { title: "T" }, fieldValues: { nodes: [] } } } } };
     };
     const transportAdd: Transport = async (u, body, h) => {
-      const parsed = JSON.parse(body);
+      const parsed = JSON.parse(body) as GqlBody;
       if (parsed.query.includes("resource(url")) return { status: 200, json: { data: { resource: { id: "I_1" } } } };
       if (parsed.query.includes("addProjectV2ItemById")) return { status: 200, json: { data: { addProjectV2ItemById: { item: { id: "PVTI_1" } } } } };
       return transport(u, body, h);

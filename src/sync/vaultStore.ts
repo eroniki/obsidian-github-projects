@@ -12,7 +12,7 @@ export function parseFrontmatter(text: string): Frontmatter {
   const m = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
   if (!m) return {};
   try {
-    const parsed = parseYaml(m[1]);
+    const parsed: unknown = parseYaml(m[1]);
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Frontmatter) : {};
   } catch {
     return {};

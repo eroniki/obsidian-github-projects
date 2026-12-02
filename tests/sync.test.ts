@@ -150,6 +150,7 @@ describe("noteModel", () => {
     const status = project.fields.find((f) => f.id === STATUS)!;
     expect(toRaw(status, "Blocked")).toEqual({ error: '"Blocked" is not one of Todo, In Progress, Done' });
     expect(toRaw(status, ["Todo"])).toBe("todo");
+    expect(toRaw(status, { name: "Todo" })).toEqual({ error: "expected a plain value" });
     expect(toRaw(project.fields.find((f) => f.id === ITER)!, "sprint 3")).toBe("i3");
     expect(toRaw(project.fields.find((f) => f.id === EST)!, null)).toBe("");
   });

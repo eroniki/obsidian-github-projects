@@ -399,7 +399,7 @@ export class ProjectView extends ItemView {
     const menu = new Menu();
     menu.addItem((i) => i.setTitle("Edit…").setIcon("pencil").onClick(() => this.openItem(item)));
     const note = this.plugin.links.itemNote(item.id, itemKey(item.repository, item.number));
-    if (note) menu.addItem((i) => i.setTitle("Open item note").setIcon("sticky-note").onClick((ev) => openNote(this.app, note, ev as MouseEvent)));
+    if (note) menu.addItem((i) => i.setTitle("Open item note").setIcon("sticky-note").onClick((ev) => openNote(this.app, note, ev)));
     if (item.url) menu.addItem((i) => i.setTitle("Open on GitHub").setIcon("github").onClick(() => window.open(item.url)));
     const columnField = view.layout === "board" ? boardColumnField(project, view) : undefined;
     if (columnField && isEditable(columnField)) {

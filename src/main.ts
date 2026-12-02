@@ -139,7 +139,7 @@ export default class GitHubProjectsPlugin extends Plugin {
       await right.setViewState({ type: VIEW_TYPE_LINKS, active: true });
       leaf = right;
     }
-    this.app.workspace.revealLeaf(leaf);
+    await this.app.workspace.revealLeaf(leaf);
   }
 
   /**
@@ -176,7 +176,7 @@ export default class GitHubProjectsPlugin extends Plugin {
     const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_GRAPH).find((l) => l.view.getState().url === url);
     const leaf = existing ?? this.app.workspace.getLeaf("tab");
     if (!existing) await leaf.setViewState({ type: VIEW_TYPE_GRAPH, active: true, state: { url } });
-    this.app.workspace.revealLeaf(leaf);
+    await this.app.workspace.revealLeaf(leaf);
   }
 
   /** A board or note sync loaded a fresh copy of a project: redraw its graphs. */
@@ -209,15 +209,23 @@ export default class GitHubProjectsPlugin extends Plugin {
       new Notice("This project has no fields to color by.");
       return;
     }
-    new ColorTargetPicker(this.app, targets, async (t) => {
-      const groups = colorGroups(prefix, t);
-      const live = await applyGraphColors(this.app, groups, prefix);
-      const synced = this.sync.folderFor(url) ? "" : " Turn on note sync for this project so its items have notes to color.";
-      new Notice(
-        `Graph colored by ${t.name} (${groups.length} groups).` + (live ? "" : " Close and reopen the graph to see them.") + synced,
-        8000,
-      );
-    }).open();
+    new ColorTargetPicker(this.app, targets, (t) => void this.applyColors(url, prefix, t)).open();
+  }
+
+  private async applyColors(url: string, prefix: string, t: ColorTarget): Promise<void> {
+    const groups = colorGroups(prefix, t);
+    let live: boolean;
+    try {
+      live = await applyGraphColors(this.app, groups, prefix);
+    } catch (e) {
+      new Notice(`Couldn't update the graph colors: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    const synced = this.sync.folderFor(url) ? "" : " Turn on note sync for this project so its items have notes to color.";
+    new Notice(
+      `Graph colored by ${t.name} (${groups.length} groups).` + (live ? "" : " Close and reopen the graph to see them.") + synced,
+      8000,
+    );
   }
 
   /** Run with one project: the only one, or the one the user picks. */
@@ -258,7 +266,7 @@ export default class GitHubProjectsPlugin extends Plugin {
       .find((l) => l.view.getState().url === url);
     const leaf = existing ?? this.app.workspace.getLeaf("tab");
     if (!existing) await leaf.setViewState({ type: VIEW_TYPE_PROJECT, active: true, state: { url } });
-    this.app.workspace.revealLeaf(leaf);
+    await this.app.workspace.revealLeaf(leaf);
   }
 
   async rememberTitle(url: string, title: string): Promise<void> {
@@ -270,7 +278,8 @@ export default class GitHubProjectsPlugin extends Plugin {
   }
 
   async loadSettings(): Promise<void> {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    const saved = (await this.loadData()) as Partial<GitHubProjectsSettings> | null;
+    this.settings = { ...DEFAULT_SETTINGS, ...saved };
     this.settings.projects = [...(this.settings.projects ?? [])];
     this.settings.syncState = { ...(this.settings.syncState ?? {}) };
   }

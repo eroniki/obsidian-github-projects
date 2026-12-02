@@ -51,7 +51,7 @@ export function showNotesMenu(app: App, e: MouseEvent, notes: LinkedNote[], item
   e.stopPropagation();
   const menu = new Menu();
   if (itemNote) {
-    menu.addItem((i) => i.setTitle(`Open item note`).setIcon("sticky-note").onClick((ev) => openNote(app, itemNote, ev as MouseEvent)));
+    menu.addItem((i) => i.setTitle(`Open item note`).setIcon("sticky-note").onClick((ev) => openNote(app, itemNote, ev)));
     if (notes.length) menu.addSeparator();
   }
   for (const n of notes.slice(0, 30)) {
@@ -59,7 +59,7 @@ export function showNotesMenu(app: App, e: MouseEvent, notes: LinkedNote[], item
       i
         .setTitle(n.file.basename)
         .setIcon(n.via === "link" ? "link" : "file-text")
-        .onClick((ev) => openNote(app, n.file, ev as MouseEvent)),
+        .onClick((ev) => openNote(app, n.file, ev)),
     );
   }
   if (notes.length > 30) menu.addItem((i) => i.setTitle(`…and ${notes.length - 30} more (see the GitHub links pane)`).setDisabled(true));

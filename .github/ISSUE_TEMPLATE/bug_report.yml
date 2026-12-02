@@ -1,0 +1,59 @@
+name: Bug report
+description: Something in the plugin doesn't work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Never paste your GitHub token** in an issue, screenshot or log.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a project with a Board view
+        2. Drag a card to another column
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: Settings → Community plugins → GitHub Projects
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: obsidian-version
+    attributes:
+      label: Obsidian version
+      placeholder: "1.14.4"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options: [Windows, macOS, Linux, iOS, Android]
+    validations:
+      required: true
+  - type: dropdown
+    id: token
+    attributes:
+      label: Token type
+      options: [Classic, Fine-grained]
+  - type: textarea
+    id: console
+    attributes:
+      label: Console errors
+      description: Open the developer console (Ctrl/Cmd+Shift+I) and paste any errors. Remove anything private first.
+      render: text
