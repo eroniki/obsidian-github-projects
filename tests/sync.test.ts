@@ -3,7 +3,17 @@ import type { FieldValueInput, ProjectApi } from "../src/github/client";
 import type { Item, Project } from "../src/model";
 import { ProjectEditor } from "../src/edit/ProjectEditor";
 import { NoteSync, type NoteRecord, type NoteStore, type SnapshotStore } from "../src/sync/NoteSync";
-import { fieldKeys, frontmatterFor, localChanges, noteFileName, slug, toRaw, type Frontmatter } from "../src/sync/noteModel";
+import {
+  fieldKeys,
+  frontmatterFor,
+  localChanges,
+  mayHaveEdits,
+  noteFileName,
+  slug,
+  snapshotOf,
+  toRaw,
+  type Frontmatter,
+} from "../src/sync/noteModel";
 import { EST, ITER, STATUS, makeProject } from "./fixtures";
 
 const URL = "https://github.com/users/eroniki/projects/1";
@@ -150,6 +160,27 @@ describe("noteModel", () => {
     expect(noteFileName(item, new Set(["fix login bug"]))).toBe("Fix login bug (app#1).md");
     expect(noteFileName({ ...item, title: 'a/b: "c"?' }, new Set())).toBe("a b c.md");
   });
+
+  it("never names a note like a hidden file", () => {
+    const item = project.items[0];
+    expect(noteFileName({ ...item, title: ".gitignore cleanup" }, new Set())).toBe("gitignore cleanup.md");
+    expect(noteFileName({ ...item, title: " .. " }, new Set())).toBe("Untitled.md");
+  });
+
+  it("remembers only what can be sent back, and spots edits without the project", () => {
+    const item = project.items[0];
+    const fm = frontmatterFor(project, item, URL, { tagPrefix: "gh" });
+    const snap = snapshotOf(project, fm);
+    expect(Object.keys(snap).sort()).toEqual(["title", ...fieldKeys(project).keys()].sort());
+    expect(mayHaveEdits(fm, snap)).toBe(false);
+    expect(mayHaveEdits({ ...fm, tags: ["mine"], labels: ["x"], extra: 1 }, snap)).toBe(false);
+    expect(mayHaveEdits({ ...fm, title: "New" }, snap)).toBe(true);
+    expect(mayHaveEdits({ ...fm, status: "Done" }, snap)).toBe(true);
+    expect(mayHaveEdits(fm, undefined)).toBe(false);
+    // Snapshots written before this (the whole frontmatter) still work.
+    expect(mayHaveEdits({ ...fm, labels: ["x"] }, fm)).toBe(false);
+    expect(mayHaveEdits({ ...fm, status: "Done" }, fm)).toBe(true);
+  });
 });
 
 describe("NoteSync", () => {
@@ -163,6 +194,19 @@ describe("NoteSync", () => {
       "GH/Write docs.md",
     ]);
     expect(api.calls).toEqual([]);
+  });
+
+  it("reports a note it can't write and still syncs the rest", async () => {
+    const create = store.create.bind(store);
+    store.create = async (folder, fileName, fm, body) => {
+      if (fileName === "Ship v1.md") throw new Error("disk says no");
+      return create(folder, fileName, fm, body);
+    };
+    const r = await sync.syncAll(target, "GH");
+    expect(r.created).toBe(3);
+    expect(r.errors).toEqual(["Ship v1: disk says no"]);
+    store.create = create;
+    expect((await sync.syncAll(target, "GH")).created).toBe(1);
   });
 
   it("is a no-op the second time", async () => {

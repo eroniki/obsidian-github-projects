@@ -4,7 +4,7 @@ import { ProjectEditor } from "../edit/ProjectEditor";
 import type { Project } from "../model";
 import { parseProjectUrl } from "../github/projectUrl";
 import { NoteSync, type SnapshotStore, type SyncReport, type SyncTarget } from "./NoteSync";
-import { KEY, type Frontmatter } from "./noteModel";
+import { KEY, mayHaveEdits, same, type Frontmatter } from "./noteModel";
 import { readNote, VaultNoteStore } from "./vaultStore";
 import { normalizePrefix } from "./graphFields";
 
@@ -20,12 +20,22 @@ export class SyncManager {
   private readonly cache = new Map<string, { target: SyncTarget; at: number }>();
 
   constructor(private readonly plugin: GitHubProjectsPlugin) {
+    // Plugin data is only rewritten when a snapshot really changed, so a sync that finds nothing
+    // new leaves data.json alone (it is often under git or a sync service).
+    let dirty = false;
     const snapshots: SnapshotStore = {
       get: (url, id) => plugin.settings.syncState[url]?.[id],
       set: (url, id, fm) => {
-        (plugin.settings.syncState[url] ??= {})[id] = fm;
+        const state = (plugin.settings.syncState[url] ??= {});
+        if (state[id] && same(state[id], fm)) return;
+        state[id] = fm;
+        dirty = true;
       },
-      save: () => plugin.saveData(plugin.settings),
+      save: async () => {
+        if (!dirty) return;
+        dirty = false;
+        await plugin.saveData(plugin.settings);
+      },
     };
     this.engine = new NoteSync(new VaultNoteStore(plugin.app), snapshots, () => ({
       tagPrefix: normalizePrefix(plugin.settings.tagPrefix),
@@ -74,7 +84,10 @@ export class SyncManager {
         if (!(current instanceof TFile)) return;
         const note = await readNote(this.plugin.app, current);
         const project = note.frontmatter[KEY.project];
-        if (typeof note.frontmatter[KEY.id] !== "string" || (project !== undefined && project !== url)) return;
+        const id = note.frontmatter[KEY.id];
+        if (typeof id !== "string" || (project !== undefined && project !== url)) return;
+        // Most changes are writing in the note's body: don't load the project from GitHub for those.
+        if (!mayHaveEdits(note.frontmatter, this.plugin.settings.syncState[url]?.[id])) return;
         try {
           const result = await this.engine.push(await this.target(url, false), note);
           if (result.errors.length) new Notice(`GitHub Projects: ${result.errors.join("\n")}`, 10000);

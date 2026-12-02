@@ -16,6 +16,14 @@ describe("finding mentions", () => {
     expect(mentionedKeys("foo@a/b#1 and x/a/b#2").size).toBe(0);
   });
 
+  it("finds shorthand at the start, after punctuation and back to back, with exact positions", () => {
+    const text = "a/b#1,c/d#2 (e/f#3)\ng/h#4";
+    const refs = findRefs(text);
+    expect(refs.map((r) => r.key)).toEqual(["a/b#1", "c/d#2", "e/f#3", "g/h#4"]);
+    for (const r of refs) expect(text.slice(r.start, r.end)).toBe(r.key);
+    expect(refs.map((r) => r.text)).toEqual(refs.map((r) => r.key));
+  });
+
   it("ignores code, wikilinks and embeds", () => {
     const text = "`a/b#1`\n```\na/b#2\nhttps://github.com/a/b/issues/3\n```\n[[a/b#4]] ![[c/d#5]]\n~~~js\na/b#6";
     expect(mentionedKeys(text).size).toBe(0);
