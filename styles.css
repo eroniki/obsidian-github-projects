@@ -92,3 +92,37 @@
 .ghp-item-modal .ghp-modal-info { color: var(--text-muted); font-size: var(--font-ui-small); margin: 8px 0; }
 .ghp-add-input { width: 100%; }
 .ghp-add-hint { font-size: var(--font-ui-smaller); margin-top: 4px; }
+
+/* Linked notes (backlinks) */
+.ghp-spacer { flex: 1; }
+.ghp-links-badge { display: inline-flex; align-items: center; gap: 2px; padding: 0 4px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.ghp-links-badge svg { width: 12px; height: 12px; }
+.ghp-links-badge:hover { color: var(--text-accent); }
+.ghp-table .ghp-links-badge { margin-left: 4px; }
+.ghp-modal-links { margin-top: var(--size-4-3); border-top: 1px solid var(--background-modifier-border); padding-top: var(--size-4-2); }
+.ghp-modal-links-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ghp-modal-links-head h4 { margin: 0; }
+.ghp-note-list { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; max-height: 220px; overflow-y: auto; }
+.ghp-note-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ghp-note-row a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ghp-note-icon { display: inline-flex; color: var(--text-faint); flex: none; }
+.ghp-note-icon svg { width: 14px; height: 14px; }
+.ghp-note-folder { font-size: var(--font-ui-smaller); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* GitHub links pane */
+.ghp-links-pane { padding: var(--size-4-2) var(--size-4-3); font-size: var(--font-ui-small); }
+.ghp-links-section { margin-bottom: var(--size-4-4); }
+.ghp-links-heading { font-weight: var(--font-semibold); color: var(--text-muted); font-size: var(--font-ui-smaller); text-transform: uppercase; letter-spacing: 0.04em; margin: var(--size-4-2) 0 var(--size-4-1); }
+.ghp-links-hint { font-size: var(--font-ui-smaller); }
+.ghp-links-item { padding-bottom: var(--size-4-2); border-bottom: 1px solid var(--background-modifier-border); }
+.ghp-links-row { display: flex; align-items: flex-start; gap: 6px; padding: 4px 0; }
+.ghp-links-row .ghp-state { margin-top: 2px; flex: none; }
+.ghp-links-main { flex: 1; min-width: 0; }
+.ghp-links-title { display: block; overflow: hidden; text-overflow: ellipsis; }
+.ghp-links-meta { font-size: var(--font-ui-smaller); }
+.ghp-links-actions { display: flex; flex: none; opacity: 0.6; }
+.ghp-links-row:hover .ghp-links-actions { opacity: 1; }
+.ghp-links-note { padding: 4px 6px; border-radius: var(--radius-s); }
+.ghp-links-note:hover { background: var(--background-modifier-hover); }
+.ghp-links-note-head { display: flex; align-items: center; gap: 6px; }
+.ghp-links-context { color: var(--text-muted); font-size: var(--font-ui-smaller); margin: 2px 0 0 20px; overflow-wrap: anywhere; }

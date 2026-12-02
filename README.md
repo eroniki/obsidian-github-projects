@@ -20,6 +20,8 @@ View and edit your [GitHub Projects](https://docs.github.com/issues/planning-and
   - **+ Add item** creates a draft issue, or adds an existing issue or PR when you paste its URL
 - **Items as notes** (optional, per project): one note per item with its fields in frontmatter, ready for Dataview and Bases.
   Editing `title` or a project field in a note sends the change to GitHub; everything else is refreshed from GitHub.
+- **Backlinks for items**: notes that mention an item show up on its card, in its edit dialog and in the
+  **GitHub links** pane, whether they use a GitHub URL, `owner/repo#12`, or a `[[link]]` to the item's note
 - Works on desktop and mobile
 
 ### Roadmap
@@ -78,6 +80,23 @@ Example Dataview query:
 ```dataview
 TABLE status, sprint, assignees FROM "GitHub/Roadmap" WHERE !archived AND status != "Done" SORT sprint
 ```
+
+## Backlinks
+
+Any note can point at a project item, and the item knows about it:
+
+- **What counts as a link:** a GitHub issue or PR URL (`https://github.com/eroniki/app/issues/12`), shorthand
+  (`eroniki/app#12`, also in properties like `related: eroniki/app#12`), or a `[[wikilink]]` to the item's synced note.
+  Mentions inside code are ignored.
+- **On the board:** cards and table rows with linked notes get a 🔗 badge with a count. Click it to open one of
+  the notes (or the item's own note). The item dialog lists them under **Linked notes**, with hover previews.
+- **GitHub links pane** (command *Show GitHub links for the current note*): follows the note you're in.
+  On an item's note it lists every note that mentions the item, with the line that mentions it, including the
+  URL and shorthand mentions that Obsidian's Backlinks pane doesn't see. On any other note it lists the items
+  mentioned there with their state and status, with buttons to open them on GitHub or on the board.
+- **Make them real links:** the command *Link GitHub mentions in this note to item notes* turns bare URLs and
+  shorthand in the current note into `[[Item note|app#12]]` links, so Obsidian's own Backlinks pane and graph view
+  show them too. It only touches the note you run it in, and skips frontmatter, code and existing links.
 
 ## Filter support
 
