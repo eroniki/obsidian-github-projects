@@ -6,7 +6,7 @@ All notable changes to this plugin are listed here. The format follows
 
 ## [Unreleased]
 
-## [0.1.0] - YYYY-MM-DD
+## [0.1.0] - 2026-12-02
 
 First public release.
 

@@ -188,7 +188,8 @@ New features bump the minor version, fixes the patch version.
 
 To release:
 
-1. Move the **Unreleased** entries in `CHANGELOG.md` under a new version heading.
+1. Move the **Unreleased** entries in `CHANGELOG.md` under a new version heading with today's date, and commit
+   (`npm version` refuses to run with uncommitted changes).
 2. `npm version patch` (or `minor` / `major`). This updates `package.json`, `manifest.json` and `versions.json`,
    commits, and tags the commit with the bare version (`0.1.1`, no `v`), which is what Obsidian expects.
 3. `git push --follow-tags`. The release workflow checks the versions match, runs lint, tests and build, and opens a
