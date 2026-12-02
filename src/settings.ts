@@ -2,6 +2,7 @@ import { App, Notice, PluginSettingTab, Setting } from "obsidian";
 import type GitHubProjectsPlugin from "./main";
 import { parseProjectUrl } from "./github/projectUrl";
 import type { SyncState } from "./sync/SyncManager";
+import { normalizePrefix } from "./sync/graphFields";
 
 export interface SavedProject {
   url: string;
@@ -18,6 +19,8 @@ export interface GitHubProjectsSettings {
   refreshMinutes: number;
   /** Last frontmatter synced for each item, per project URL (used to spot edits made in notes). */
   syncState: SyncState;
+  /** Item notes get tags like gh/status/done under this prefix; empty turns them off. */
+  tagPrefix: string;
 }
 
 export const DEFAULT_SETTINGS: GitHubProjectsSettings = {
@@ -25,6 +28,7 @@ export const DEFAULT_SETTINGS: GitHubProjectsSettings = {
   projects: [],
   refreshMinutes: 0,
   syncState: {},
+  tagPrefix: "gh",
 };
 
 /** 0 (off) or at least one minute, so a typo like 0.001 can't hammer the GitHub API. */
@@ -75,6 +79,23 @@ export class GitHubProjectsSettingTab extends PluginSettingTab {
           "(handy for Dataview and Bases); editing title or a project field in a note sends the change to GitHub.",
       )
       .setHeading();
+
+    new Setting(containerEl)
+      .setName("Field tags")
+      .setDesc(
+        "Item notes get a tag for each field value, such as #gh/status/in-progress, #gh/sprint/sprint-12 and " +
+          "#gh/assignee/you, so the graph view can group and color them. Tags under this prefix are managed by the " +
+          "plugin; your other tags are kept. Leave empty to turn this off.",
+      )
+      .addText((text) =>
+        text
+          .setPlaceholder("gh")
+          .setValue(this.plugin.settings.tagPrefix)
+          .onChange(async (value) => {
+            this.plugin.settings.tagPrefix = normalizePrefix(value);
+            await this.plugin.saveSettings();
+          }),
+      );
 
     for (const [index, project] of this.plugin.settings.projects.entries()) {
       new Setting(containerEl)

@@ -6,6 +6,7 @@ import { parseProjectUrl } from "../github/projectUrl";
 import { NoteSync, type SnapshotStore, type SyncReport, type SyncTarget } from "./NoteSync";
 import { KEY, type Frontmatter } from "./noteModel";
 import { readNote, VaultNoteStore } from "./vaultStore";
+import { normalizePrefix } from "./graphFields";
 
 const PUSH_DELAY_MS = 1500;
 const SYNC_DELAY_MS = 2000;
@@ -26,7 +27,10 @@ export class SyncManager {
       },
       save: () => plugin.saveData(plugin.settings),
     };
-    this.engine = new NoteSync(new VaultNoteStore(plugin.app), snapshots);
+    this.engine = new NoteSync(new VaultNoteStore(plugin.app), snapshots, () => ({
+      tagPrefix: normalizePrefix(plugin.settings.tagPrefix),
+      notePathFor: (key) => plugin.links.itemNote(undefined, key)?.path,
+    }));
   }
 
   folderFor(url: string): string | undefined {
@@ -128,6 +132,7 @@ export class SyncManager {
     });
     this.cache.set(url, entry);
     await this.plugin.rememberTitle(url, project.title);
+    this.plugin.projectUpdated(url, project);
     return entry.target;
   }
 

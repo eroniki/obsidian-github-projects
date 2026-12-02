@@ -5,9 +5,9 @@ import {
   ADD_EXISTING,
   ARCHIVE_ITEM,
   CLEAR_FIELD_VALUE,
-  ITEM_QUERY,
+  itemQuery,
   MOVE_ITEM,
-  PROJECT_ITEMS_QUERY,
+  projectItemsQuery,
   projectMetaQuery,
   RESOLVE_CONTENT,
   UNARCHIVE_ITEM,
@@ -60,6 +60,12 @@ export interface LoadedProject {
 
 const MAX_ITEM_PAGES = 50; // 5,000 items is well above the per-project cap of 1,200 (or 50k on newer plans)
 
+/** GitHub servers without sub-issues or issue dependencies (older Enterprise Server) reject those fields. */
+const MISSING_FIELD = /doesn't exist on type|undefinedField|Field '\w+' doesn't exist/i;
+
+/** Set once a server has refused the relation fields, so later loads skip them. Per endpoint. */
+const noRelations = new Set<string>();
+
 export class GitHubClient implements ProjectApi {
   constructor(
     private readonly token: string,
@@ -93,13 +99,25 @@ export class GitHubClient implements ProjectApi {
     const items: unknown[] = [];
     let after: string | null = null;
     for (let page = 0; page < MAX_ITEM_PAGES; page++) {
-      const data: any = await this.graphql(PROJECT_ITEMS_QUERY, { id: rawProject.id, after });
+      const data: any = await this.withRelations((r) => this.graphql(projectItemsQuery(r), { id: rawProject.id, after }));
       const conn = data?.node?.items;
       items.push(...(conn?.nodes ?? []).filter(Boolean));
       if (!conn?.pageInfo?.hasNextPage) break;
       after = conn.pageInfo.endCursor;
     }
     return { project: normalizeProject(rawProject, items), viewer: meta?.viewer?.login ?? "" };
+  }
+
+  /** Run a read with relation fields, falling back to one without them on servers that lack them. */
+  private async withRelations<T>(run: (relations: boolean) => Promise<T>): Promise<T> {
+    if (noRelations.has(this.endpoint)) return run(false);
+    try {
+      return await run(true);
+    } catch (e) {
+      if (!(e instanceof GitHubError) || !MISSING_FIELD.test(e.message)) throw e;
+      noRelations.add(this.endpoint);
+      return run(false);
+    }
   }
 
   /* ---------- writes ---------- */
@@ -145,7 +163,7 @@ export class GitHubClient implements ProjectApi {
 
   private async fetchItem(id: string | undefined): Promise<Item> {
     if (!id) throw new GitHubError("GitHub didn't return the new item");
-    const data = await this.graphql(ITEM_QUERY, { id });
+    const data = await this.withRelations((r) => this.graphql(itemQuery(r), { id }));
     if (!data?.node) throw new GitHubError("Couldn't load the new item");
     return normalizeItem(data.node);
   }

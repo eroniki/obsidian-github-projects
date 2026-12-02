@@ -9,6 +9,10 @@ import { LinkIndex } from "./links/LinkIndex";
 import { LinksView, VIEW_TYPE_LINKS } from "./links/LinksView";
 import { HOVER_SOURCE } from "./links/linksUi";
 import { bareRefs, itemKey, shortLabel } from "./links/refs";
+import { GraphView, VIEW_TYPE_GRAPH } from "./graph/GraphView";
+import { colorGroups, colorTargets, type ColorTarget } from "./graph/graphColors";
+import { applyGraphColors } from "./graph/applyColors";
+import { normalizePrefix } from "./sync/graphFields";
 
 /** requestUrl goes through Obsidian's network layer, which avoids CORS and works on mobile. */
 const obsidianTransport: Transport = async (url, body, headers) => {
@@ -55,6 +59,17 @@ export default class GitHubProjectsPlugin extends Plugin {
     });
     this.addCommand({ id: "sync-notes", name: "Sync project notes", callback: () => this.sync.syncAllProjects() });
     this.registerView(VIEW_TYPE_PROJECT, (leaf) => new ProjectView(leaf, this));
+    this.registerView(VIEW_TYPE_GRAPH, (leaf) => new GraphView(leaf, this));
+    this.addCommand({
+      id: "open-graph",
+      name: "Open project dependency graph",
+      callback: () => this.withProject((url) => void this.openGraph(url)),
+    });
+    this.addCommand({
+      id: "graph-colors",
+      name: "Color the graph view by a project field",
+      callback: () => this.withProject((url) => void this.colorGraph(url)),
+    });
     this.addSettingTab(new GitHubProjectsSettingTab(this.app, this));
 
     this.addRibbonIcon("kanban-square", "Open GitHub project", () => this.pickProject());
@@ -156,6 +171,66 @@ export default class GitHubProjectsPlugin extends Plugin {
     );
   }
 
+  /** Open (or focus) the dependency graph for a project. */
+  async openGraph(url: string): Promise<void> {
+    const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_GRAPH).find((l) => l.view.getState().url === url);
+    const leaf = existing ?? this.app.workspace.getLeaf("tab");
+    if (!existing) await leaf.setViewState({ type: VIEW_TYPE_GRAPH, active: true, state: { url } });
+    this.app.workspace.revealLeaf(leaf);
+  }
+
+  /** A board or note sync loaded a fresh copy of a project: redraw its graphs. */
+  projectUpdated(url: string, project: Project): void {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_GRAPH)) {
+      if (leaf.view instanceof GraphView && leaf.view.projectUrl === url) leaf.view.projectUpdated(project);
+    }
+  }
+
+  /** Set Obsidian's graph color groups from a field's values, using GitHub's own option colors. */
+  private async colorGraph(url: string): Promise<void> {
+    const prefix = normalizePrefix(this.settings.tagPrefix);
+    if (!prefix) {
+      new Notice("Turn on field tags (Settings → GitHub Projects → Field tags) first: the graph colors notes by those tags.");
+      return;
+    }
+    let project = this.loadedProjects().find((p) => p.url === url)?.project;
+    if (!project) {
+      const ref = parseProjectUrl(url);
+      if (!ref) return;
+      try {
+        project = (await this.client().loadProject(ref)).project;
+      } catch (e) {
+        new Notice(`Couldn't load the project: ${e instanceof Error ? e.message : String(e)}`);
+        return;
+      }
+    }
+    const targets = colorTargets(project);
+    if (!targets.length) {
+      new Notice("This project has no fields to color by.");
+      return;
+    }
+    new ColorTargetPicker(this.app, targets, async (t) => {
+      const groups = colorGroups(prefix, t);
+      const live = await applyGraphColors(this.app, groups, prefix);
+      const synced = this.sync.folderFor(url) ? "" : " Turn on note sync for this project so its items have notes to color.";
+      new Notice(
+        `Graph colored by ${t.name} (${groups.length} groups).` + (live ? "" : " Close and reopen the graph to see them.") + synced,
+        8000,
+      );
+    }).open();
+  }
+
+  /** Run with one project: the only one, or the one the user picks. */
+  private withProject(run: (url: string) => void): void {
+    const projects = this.settings.projects;
+    if (!projects.length) {
+      new Notice("Add a project URL in Settings → GitHub Projects first.");
+      return;
+    }
+    if (projects.length === 1) run(projects[0].url);
+    else new ProjectPicker(this.app, projects, (p) => run(p.url)).open();
+  }
+
   pickProject(): void {
     const projects = this.settings.projects;
     if (!this.settings.token) {
@@ -203,6 +278,33 @@ export default class GitHubProjectsPlugin extends Plugin {
   async saveSettings(): Promise<void> {
     await this.saveData(this.settings);
     this.projectViews().forEach((v) => v.scheduleRefresh());
+  }
+}
+
+class ColorTargetPicker extends SuggestModal<ColorTarget> {
+  constructor(app: App, private readonly targets: ColorTarget[], private readonly onPick: (t: ColorTarget) => void) {
+    super(app);
+    this.setPlaceholder("Color the graph by…");
+  }
+
+  getSuggestions(query: string): ColorTarget[] {
+    const q = query.toLowerCase();
+    return this.targets.filter((t) => t.name.toLowerCase().includes(q));
+  }
+
+  renderSuggestion(t: ColorTarget, el: HTMLElement): void {
+    el.createDiv({ text: t.name.charAt(0).toUpperCase() + t.name.slice(1) });
+    const swatches = el.createDiv({ cls: "ghp-graph-legend" });
+    for (const v of t.values.slice(0, 8)) {
+      const chip = swatches.createSpan({ cls: "ghp-graph-legend-item" });
+      chip.createSpan({ cls: "ghp-graph-swatch" }).style.background = v.color;
+      chip.createSpan({ text: v.value });
+    }
+    if (t.values.length > 8) swatches.createSpan({ cls: "ghp-muted", text: `+${t.values.length - 8} more` });
+  }
+
+  onChooseSuggestion(t: ColorTarget): void {
+    this.onPick(t);
   }
 }
 

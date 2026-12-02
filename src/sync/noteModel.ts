@@ -1,5 +1,6 @@
 import type { Field, Item, Project } from "../model";
 import { canEditTitle, isEditable } from "../edit/fieldInput";
+import { itemTags, mergeTags, REL_KEY, refText, relationFrontmatter, TAGS_KEY, type RefWriter } from "./graphFields";
 
 /**
  * How a project item looks as a note's frontmatter.
@@ -25,7 +26,7 @@ export const KEY = {
   archived: "archived",
 } as const;
 
-const RESERVED = new Set<string>(Object.values(KEY));
+const RESERVED = new Set<string>([...Object.values(KEY), ...Object.values(REL_KEY), TAGS_KEY]);
 
 export type Frontmatter = Record<string, unknown>;
 
@@ -79,8 +80,20 @@ function plainValue(item: Item, field: Field): string | number | null {
   }
 }
 
+export interface FrontmatterOptions {
+  /** Tag prefix for field-value tags ("gh" → gh/status/done). Empty or missing: the tags property is left alone. */
+  tagPrefix?: string;
+  /** The note's current tags, to keep the user's own next to ours. */
+  existingTags?: unknown;
+  /**
+   * How to write parent, sub-issue, dependency and pull request references. Missing: those
+   * properties are left alone (used when only a field changed and they can't have moved).
+   */
+  writeRef?: RefWriter;
+}
+
 /** The managed frontmatter for an item (every key present, null when empty, so it can be filled in). */
-export function frontmatterFor(project: Project, item: Item, projectUrl: string): Frontmatter {
+export function frontmatterFor(project: Project, item: Item, projectUrl: string, opts: FrontmatterOptions = {}): Frontmatter {
   const fm: Frontmatter = {
     [KEY.title]: item.title,
     [KEY.type]: TYPE_NAMES[item.type] ?? item.type.toLowerCase(),
@@ -93,11 +106,16 @@ export function frontmatterFor(project: Project, item: Item, projectUrl: string)
     [KEY.milestone]: item.milestone ?? null,
   };
   for (const [key, field] of fieldKeys(project)) fm[key] = plainValue(item, field);
+  if (opts.writeRef) Object.assign(fm, relationFrontmatter(item, opts.writeRef) ?? {});
+  if (opts.tagPrefix) fm[TAGS_KEY] = mergeTags(opts.existingTags, itemTags(project, item, opts.tagPrefix), opts.tagPrefix);
   fm[KEY.archived] = item.archived;
   fm[KEY.id] = item.id;
   fm[KEY.project] = projectUrl;
   return fm;
 }
+
+/** Plain "owner/repo#12" references, for when no note links are available. */
+export const plainRefs: RefWriter = refText;
 
 export type NoteChange = { kind: "title"; title: string } | { kind: "field"; field: Field; raw: string };
 

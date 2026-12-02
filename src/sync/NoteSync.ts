@@ -9,6 +9,8 @@ import {
   sameFrontmatter,
   type Frontmatter,
 } from "./noteModel";
+import { refText, wikilink, type RefWriter } from "./graphFields";
+import { itemKey } from "../links/refs";
 
 export interface NoteRecord {
   path: string;
@@ -45,11 +47,19 @@ export interface SyncReport {
   errors: string[];
 }
 
+export interface NoteSyncOptions {
+  /** Prefix for field-value tags; empty leaves the tags property alone. */
+  tagPrefix?: string;
+  /** Path of the note for "owner/repo#12" outside this project's folder (another synced project), if any. */
+  notePathFor?: (key: string) => string | undefined;
+}
+
 /** Keeps one note per project item in a folder, in both directions. */
 export class NoteSync {
   constructor(
     private readonly store: NoteStore,
     private readonly snapshots: SnapshotStore,
+    private readonly options: () => NoteSyncOptions = () => ({}),
   ) {}
 
   /**
@@ -74,22 +84,43 @@ export class NoteSync {
     }
     await target.editor.settled();
 
+    // Decide every item's note first, so notes can link to each other (parent, blocked by, …).
     const taken = new Set(notes.map((n) => n.basename.toLowerCase()));
     const live = new Set<string>();
+    const planned: { item: Item; note?: NoteRecord; path: string; fileName?: string }[] = [];
+    const pathByKey = new Map<string, string>();
     for (const item of target.project.items) {
       live.add(item.id);
       const note = byId.get(item.id);
       if (!note && item.archived) continue; // don't create notes for archived items
-      const fm = frontmatterFor(target.project, item, target.url);
+      let path = note?.path;
+      let fileName: string | undefined;
+      if (!path) {
+        fileName = noteFileName(item, taken);
+        taken.add(fileName.replace(/\.md$/, "").toLowerCase());
+        path = `${folder}/${fileName}`;
+      }
+      planned.push({ item, note, path, fileName });
+      const key = itemKey(item.repository, item.number);
+      if (key) pathByKey.set(key, path);
+    }
+
+    const { tagPrefix, notePathFor } = this.options();
+    const writeRef: RefWriter = (ref) => {
+      const key = itemKey(ref.repository, ref.number);
+      const path = key ? (pathByKey.get(key) ?? notePathFor?.(key)) : undefined;
+      return path ? wikilink(path) : refText(ref);
+    };
+
+    for (const { item, note, fileName } of planned) {
+      const fm = frontmatterFor(target.project, item, target.url, { tagPrefix, existingTags: note?.frontmatter.tags, writeRef });
       if (note) {
         if (!sameFrontmatter(note.frontmatter, fm)) {
           await this.store.update(note.path, fm);
           report.updated++;
         }
-      } else {
-        const name = noteFileName(item, taken);
-        taken.add(name.replace(/\.md$/, "").toLowerCase());
-        await this.store.create(folder, name, fm, noteBody(item));
+      } else if (fileName) {
+        await this.store.create(folder, fileName, fm, noteBody(item));
         report.created++;
       }
       this.snapshots.set(target.url, item.id, fm);
@@ -128,7 +159,11 @@ export class NoteSync {
     // Whatever happened (success, refusal, or a value we couldn't read), make the note show the item's
     // real state again, and remember it as the new baseline.
     const current: Item = target.project.items.find((i) => i.id === item.id) ?? item;
-    const fm = frontmatterFor(target.project, current, target.url);
+    // Relations can't change from a field edit, so they're left as they are; tags follow the new values.
+    const fm = frontmatterFor(target.project, current, target.url, {
+      tagPrefix: this.options().tagPrefix,
+      existingTags: note.frontmatter.tags,
+    });
     this.snapshots.set(target.url, item.id, fm);
     await this.store.update(note.path, fm);
     await this.snapshots.save();

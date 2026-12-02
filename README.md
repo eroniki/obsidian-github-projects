@@ -81,6 +81,42 @@ Example Dataview query:
 TABLE status, sprint, assignees FROM "GitHub/Roadmap" WHERE !archived AND status != "Done" SORT sprint
 ```
 
+## Graphs
+
+Board fields can shape Obsidian's graph view, and the plugin has a dependency graph of its own.
+
+**Field tags.** Synced item notes get a tag for each field value: `#gh/status/in-progress`, `#gh/sprint/sprint-12`,
+`#gh/assignee/eroniki`, `#gh/label/bug`, `#gh/milestone/v1`, `#gh/type/issue`, `#gh/state/open`. Turn on *Tags*
+in the graph view's filters and every value becomes a hub its items cluster around. Tags under the prefix belong
+to the plugin and follow GitHub; your other tags are kept. Change or clear the prefix under **Settings → Field tags**
+(changing it leaves the old tags in place).
+
+**Graph colors.** The command *Color the graph view by a project field* adds graph color groups for one field,
+using the colors the options have on GitHub (Done green, Blocked red, …). Iterations, people and labels get a
+palette. It replaces only groups it made before; reopen the graph if it was open.
+
+**Structure links.** Item notes link to related items' notes, so the graph shows epics as clusters and
+dependency chains as paths:
+
+```yaml
+parent: "[[GitHub/Roadmap/Epic: launch|Epic: launch]]"
+sub_issues: []
+blocked_by: ["[[GitHub/Roadmap/Write docs|Write docs]]"]
+blocking: []
+pull_requests: ["eroniki/app#31"]  # pull requests that close this issue; a PR note has `closes` instead
+```
+
+An item with no synced note (another repo, or not on the project) is written as `owner/repo#12`. These come from
+GitHub and are rewritten on sync. On GitHub Enterprise Server versions without sub-issues or issue dependencies
+the keys are left out.
+
+**Dependency graph view.** The command *Open project dependency graph*, or the fork icon on a board, opens the
+project as a left-to-right graph: parents before sub-issues, blockers before what they block, pull requests before
+the issues they close. Color nodes by any field, choose which links to show, filter with the board's filter syntax,
+and include or hide issues that aren't on the project. Open items waiting on an open blocker get a red outline.
+Hover a node to highlight its neighbours; click it to open its note (or the item dialog, or GitHub with Ctrl/Cmd).
+Drag to pan, scroll to zoom.
+
 ## Backlinks
 
 Any note can point at a project item, and the item knows about it:

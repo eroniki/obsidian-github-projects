@@ -126,3 +126,160 @@
 .ghp-links-note:hover { background: var(--background-modifier-hover); }
 .ghp-links-note-head { display: flex; align-items: center; gap: 6px; }
 .ghp-links-context { color: var(--text-muted); font-size: var(--font-ui-smaller); margin: 2px 0 0 20px; overflow-wrap: anywhere; }
+
+/* ---------- dependency graph ---------- */
+
+.ghp-graph-root {
+  display: flex;
+  flex-direction: column;
+  padding: 0 !important;
+  overflow: hidden;
+}
+.ghp-graph-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px 0;
+}
+.ghp-graph-header .ghp-title {
+  margin: 0 auto 0 0;
+}
+.ghp-graph-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  font-size: var(--font-ui-small);
+}
+.ghp-graph-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.ghp-graph-controls .ghp-quick-filter {
+  flex: 1 1 220px;
+  min-width: 160px;
+}
+.ghp-graph-notes:empty {
+  display: none;
+}
+.ghp-graph-notes {
+  padding: 6px 12px 0;
+}
+.ghp-graph-canvas {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 200px;
+}
+.ghp-graph-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.ghp-graph-svg.is-panning {
+  cursor: grabbing;
+}
+.ghp-graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 12px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.ghp-graph-root > .ghp-graph-legend {
+  border-top: 1px solid var(--background-modifier-border);
+}
+.ghp-graph-root > .ghp-graph-legend:empty {
+  display: none;
+}
+.ghp-graph-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.ghp-graph-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.ghp-graph-node {
+  cursor: pointer;
+  transition: opacity 120ms ease;
+}
+.ghp-graph-box {
+  fill: var(--background-primary);
+  stroke: var(--background-modifier-border);
+  stroke-width: 1;
+}
+.ghp-graph-node:hover .ghp-graph-box {
+  stroke: var(--interactive-accent);
+  stroke-width: 1.5;
+}
+.ghp-graph-bar {
+  fill: var(--background-modifier-border);
+}
+.ghp-graph-title {
+  fill: var(--text-normal);
+  font-size: 13px;
+  font-weight: 500;
+}
+.ghp-graph-meta {
+  fill: var(--text-muted);
+  font-size: 11px;
+}
+.ghp-graph-node.is-done {
+  opacity: 0.55;
+}
+.ghp-graph-node.is-done .ghp-graph-title {
+  text-decoration: line-through;
+}
+.ghp-graph-node.is-outside .ghp-graph-box {
+  fill: var(--background-secondary);
+  stroke-dasharray: 4 3;
+}
+.ghp-graph-node.is-blocked .ghp-graph-box {
+  stroke: var(--color-red);
+  stroke-width: 1.5;
+}
+
+.ghp-graph-edge {
+  fill: none;
+  stroke-width: 1.5;
+  transition: opacity 120ms ease;
+}
+.ghp-edge-parent { stroke: var(--text-faint); fill: var(--text-faint); }
+.ghp-edge-blocks { stroke: var(--color-red); fill: var(--color-red); }
+.ghp-edge-closes { stroke: var(--color-purple); fill: var(--color-purple); }
+path.ghp-graph-edge { fill: none; }
+.ghp-graph-edge.ghp-edge-closes { stroke-dasharray: 5 4; }
+.ghp-arrow { stroke: none; }
+
+.ghp-graph-svg.is-focusing .ghp-graph-node:not(.is-near),
+.ghp-graph-svg.is-focusing .ghp-graph-edge:not(.is-near) {
+  opacity: 0.15;
+}
+.ghp-graph-svg.is-focusing .ghp-graph-edge.is-near {
+  stroke-width: 2.5;
+}
+
+/* little line samples next to the edge toggles */
+.ghp-edge-key {
+  display: inline-block;
+  width: 16px;
+  height: 0;
+  border-top: 2px solid;
+  border-color: inherit;
+}
+.ghp-edge-key.ghp-edge-parent { border-color: var(--text-faint); }
+.ghp-edge-key.ghp-edge-blocks { border-color: var(--color-red); }
+.ghp-edge-key.ghp-edge-closes { border-color: var(--color-purple); border-top-style: dashed; }
