@@ -1,4 +1,4 @@
-import type { Field, FieldValue, Item, ItemType, Project, View, ViewLayout } from "../model";
+import type { Field, FieldValue, IssueRef, Item, ItemType, Project, Relations, View, ViewLayout } from "../model";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Raw = any;
@@ -68,6 +68,33 @@ export function normalizeFieldValue(raw: Raw): [string, FieldValue] | null {
   }
 }
 
+function normalizeRef(raw: Raw): IssueRef | undefined {
+  if (!raw?.title && !raw?.url) return undefined;
+  return {
+    type: raw.__typename === "PullRequest" ? "PULL_REQUEST" : "ISSUE",
+    title: raw.title ?? "",
+    repository: raw.repository?.nameWithOwner ?? undefined,
+    number: raw.number ?? undefined,
+    url: raw.url ?? undefined,
+    state: raw.state ?? undefined,
+  };
+}
+
+const refs = (conn: Raw): IssueRef[] => nodes(conn).map(normalizeRef).filter((r): r is IssueRef => !!r);
+
+/** Relations, when the query asked for them (it doesn't on servers that lack these fields). */
+export function normalizeRelations(c: Raw): Relations | undefined {
+  const asked = ["parent", "subIssues", "blockedBy", "blocking", "closedByPullRequestsReferences", "closingIssuesReferences"];
+  if (!asked.some((k) => k in c)) return undefined;
+  return {
+    parent: normalizeRef(c.parent),
+    subIssues: refs(c.subIssues),
+    blockedBy: refs(c.blockedBy),
+    blocking: refs(c.blocking),
+    linked: refs(c.closedByPullRequestsReferences ?? c.closingIssuesReferences),
+  };
+}
+
 export function normalizeItem(raw: Raw): Item {
   const c = raw.content ?? {};
   const values: Record<string, FieldValue> = {};
@@ -82,13 +109,15 @@ export function normalizeItem(raw: Raw): Item {
     title: c.title ?? "(no access)",
     number: c.number ?? undefined,
     url: c.url ?? undefined,
-    state: c.state ?? undefined,
+    // Pull request state is aliased: IssueState and PullRequestState can't share one field name in a query.
+    state: c.state ?? c.prState ?? undefined,
     repository: c.repository?.nameWithOwner ?? undefined,
     milestone: c.milestone?.title ?? undefined,
     assignees: nodes(c.assignees).map((a: Raw) => a.login),
     labels: nodes(c.labels).map((l: Raw) => l.name),
     archived: !!raw.isArchived,
     values,
+    relations: normalizeRelations(c),
   };
 }
 

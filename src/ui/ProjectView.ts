@@ -45,6 +45,7 @@ export class ProjectView extends ItemView {
       changed: () => {
         this.queueRender();
         this.plugin.sync.schedule(this.url);
+        if (this.project) this.plugin.projectUpdated(this.url, this.project);
       },
       failed: (message, fromGitHub) => {
         new Notice(fromGitHub ? `GitHub didn't accept the change: ${message}` : message, 8000);
@@ -182,6 +183,7 @@ export class ProjectView extends ItemView {
       await this.plugin.rememberTitle(this.url, loaded.project.title);
       this.plugin.sync.schedule(this.url);
       this.plugin.refreshLinksPanes();
+      this.plugin.projectUpdated(this.url, this.project);
       if (this.viewNumber !== undefined && !this.project.views.some((v) => v.number === this.viewNumber)) {
         this.viewNumber = undefined;
       }
@@ -236,6 +238,9 @@ export class ProjectView extends ItemView {
     setIcon(refresh, "refresh-cw");
     if (this.loading) refresh.addClass("ghp-spinning");
     refresh.onclick = () => void this.reload();
+    const graph = titleRow.createEl("button", { cls: "clickable-icon", attr: { "aria-label": "Dependency graph" } });
+    setIcon(graph, "git-fork");
+    graph.onclick = () => void this.plugin.openGraph(this.url);
 
     if (this.error) {
       root.createDiv({ cls: "ghp-error", text: this.error });

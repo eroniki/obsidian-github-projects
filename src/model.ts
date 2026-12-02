@@ -51,6 +51,29 @@ export type FieldValue =
 
 export type ItemType = "ISSUE" | "PULL_REQUEST" | "DRAFT_ISSUE" | "REDACTED";
 
+/** Another issue or pull request an item points at. It may or may not be on the project. */
+export interface IssueRef {
+  type: "ISSUE" | "PULL_REQUEST";
+  title: string;
+  repository?: string;
+  number?: number;
+  url?: string;
+  /** OPEN / CLOSED / MERGED. */
+  state?: string;
+}
+
+/** How an item hangs together with other issues and pull requests. */
+export interface Relations {
+  parent?: IssueRef;
+  subIssues: IssueRef[];
+  /** Issues that must be done before this one. */
+  blockedBy: IssueRef[];
+  /** Issues waiting on this one. */
+  blocking: IssueRef[];
+  /** For an issue, the pull requests that close it; for a pull request, the issues it closes. */
+  linked: IssueRef[];
+}
+
 export interface Item {
   id: string;
   type: ItemType;
@@ -68,6 +91,8 @@ export interface Item {
   archived: boolean;
   /** Custom field values keyed by field id. */
   values: Record<string, FieldValue>;
+  /** Parent, sub-issues, dependencies and linked pull requests (absent for drafts, or when GitHub can't say). */
+  relations?: Relations;
 }
 
 export type ViewLayout = "board" | "table" | "roadmap";

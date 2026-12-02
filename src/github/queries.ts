@@ -48,8 +48,21 @@ export function projectMetaQuery(ref: ProjectRef): string {
 
 const VALUE_FIELD = `field { ${FIELD_REF} }`;
 
+const REF = `__typename id title number url state repository { nameWithOwner }`;
+
+/** Parent, sub-issues, dependencies and linked pull requests. Older GitHub servers lack some of these. */
+const ISSUE_RELATIONS = `
+      parent { ${REF} }
+      subIssues(first: 50) { nodes { ${REF} } }
+      blockedBy(first: 25) { nodes { ${REF} } }
+      blocking(first: 25) { nodes { ${REF} } }
+      closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { ${REF} } }`;
+const PR_RELATIONS = `
+      closingIssuesReferences(first: 10) { nodes { ${REF} } }`;
+
 /** Everything the plugin reads about one project item. */
-export const ITEM_FIELDS = `
+export function itemFields(relations = true): string {
+  return `
   id
   type
   isArchived
@@ -59,14 +72,14 @@ export const ITEM_FIELDS = `
       repository { nameWithOwner }
       milestone { title }
       assignees(first: 20) { nodes { login } }
-      labels(first: 30) { nodes { name } }
+      labels(first: 30) { nodes { name } }${relations ? ISSUE_RELATIONS : ""}
     }
     ... on PullRequest {
-      id title number url state
+      id title number url prState: state
       repository { nameWithOwner }
       milestone { title }
       assignees(first: 20) { nodes { login } }
-      labels(first: 30) { nodes { name } }
+      labels(first: 30) { nodes { name } }${relations ? PR_RELATIONS : ""}
     }
     ... on DraftIssue {
       id title
@@ -83,23 +96,28 @@ export const ITEM_FIELDS = `
       ... on ProjectV2ItemFieldIterationValue { title iterationId startDate duration ${VALUE_FIELD} }
     }
   }`;
+}
 
 /** One page of project items with their field values. */
-export const PROJECT_ITEMS_QUERY = `query ProjectItems($id: ID!, $after: String) {
+export function projectItemsQuery(relations = true): string {
+  return `query ProjectItems($id: ID!, $after: String) {
   node(id: $id) {
     ... on ProjectV2 {
       items(first: 100, after: $after) {
         pageInfo { hasNextPage endCursor }
-        nodes { ${ITEM_FIELDS} }
+        nodes { ${itemFields(relations)} }
       }
     }
   }
 }`;
+}
 
 /** A single item, used after creating or adding one. */
-export const ITEM_QUERY = `query ProjectItem($id: ID!) {
-  node(id: $id) { ... on ProjectV2Item { ${ITEM_FIELDS} } }
+export function itemQuery(relations = true): string {
+  return `query ProjectItem($id: ID!) {
+  node(id: $id) { ... on ProjectV2Item { ${itemFields(relations)} } }
 }`;
+}
 
 /* ---------- mutations ---------- */
 
