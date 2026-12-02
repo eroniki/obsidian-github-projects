@@ -1,6 +1,7 @@
 import { Notice, normalizePath, TFile } from "obsidian";
 import type GitHubProjectsPlugin from "../main";
 import { ProjectEditor } from "../edit/ProjectEditor";
+import type { Project } from "../model";
 import { parseProjectUrl } from "../github/projectUrl";
 import { NoteSync, type SnapshotStore, type SyncReport, type SyncTarget } from "./NoteSync";
 import { KEY, type Frontmatter } from "./noteModel";
@@ -79,6 +80,11 @@ export class SyncManager {
         }
       }),
     );
+  }
+
+  /** Projects loaded for note sync (boards that aren't open), for looking items up. */
+  loadedProjects(): { url: string; project: Project }[] {
+    return [...this.cache.values()].map((c) => ({ url: c.target.url, project: c.target.project }));
   }
 
   syncAllProjects(): void {

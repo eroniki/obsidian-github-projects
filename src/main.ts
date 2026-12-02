@@ -1,9 +1,14 @@
-import { Notice, Plugin, requestUrl, SuggestModal, TFile, type App } from "obsidian";
+import { Notice, Plugin, requestUrl, SuggestModal, TFile, type App, type Editor } from "obsidian";
 import { GitHubClient, type ProjectApi, type Transport } from "./github/client";
 import { parseProjectUrl } from "./github/projectUrl";
 import { DEFAULT_SETTINGS, GitHubProjectsSettingTab, type GitHubProjectsSettings, type SavedProject } from "./settings";
 import { ProjectView, VIEW_TYPE_PROJECT } from "./ui/ProjectView";
 import { SyncManager } from "./sync/SyncManager";
+import type { Item, Project } from "./model";
+import { LinkIndex } from "./links/LinkIndex";
+import { LinksView, VIEW_TYPE_LINKS } from "./links/LinksView";
+import { HOVER_SOURCE } from "./links/linksUi";
+import { bareRefs, itemKey, shortLabel } from "./links/refs";
 
 /** requestUrl goes through Obsidian's network layer, which avoids CORS and works on mobile. */
 const obsidianTransport: Transport = async (url, body, headers) => {
@@ -20,16 +25,34 @@ const obsidianTransport: Transport = async (url, body, headers) => {
 export default class GitHubProjectsPlugin extends Plugin {
   settings: GitHubProjectsSettings = DEFAULT_SETTINGS;
   sync!: SyncManager;
+  links!: LinkIndex;
 
   async onload(): Promise<void> {
     await this.loadSettings();
     this.sync = new SyncManager(this);
     this.register(() => this.sync.unload());
+    this.links = new LinkIndex(this.app);
+    this.register(() => this.links.unload());
     this.registerEvent(
-      this.app.metadataCache.on("changed", (file) => {
-        if (file instanceof TFile && file.extension === "md") this.sync.noteChanged(file);
+      this.app.metadataCache.on("changed", (file, data) => {
+        if (!(file instanceof TFile) || file.extension !== "md") return;
+        this.sync.noteChanged(file);
+        this.links.update(file, data);
       }),
     );
+    this.registerEvent(this.app.metadataCache.on("resolved", () => this.links.linksResolved()));
+    this.registerEvent(this.app.vault.on("delete", (file) => this.links.delete(file.path)));
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => this.links.rename(oldPath, file.path)));
+    this.app.workspace.onLayoutReady(() => void this.links.build());
+
+    this.registerView(VIEW_TYPE_LINKS, (leaf) => new LinksView(leaf, this));
+    this.registerHoverLinkSource(HOVER_SOURCE, { display: "GitHub Projects", defaultMod: true });
+    this.addCommand({ id: "open-links-pane", name: "Show GitHub links for the current note", callback: () => void this.openLinksPane() });
+    this.addCommand({
+      id: "link-mentions",
+      name: "Link GitHub mentions in this note to item notes",
+      editorCallback: (editor, ctx) => this.linkMentions(editor, ctx.file),
+    });
     this.addCommand({ id: "sync-notes", name: "Sync project notes", callback: () => this.sync.syncAllProjects() });
     this.registerView(VIEW_TYPE_PROJECT, (leaf) => new ProjectView(leaf, this));
     this.addSettingTab(new GitHubProjectsSettingTab(this.app, this));
@@ -62,6 +85,75 @@ export default class GitHubProjectsPlugin extends Plugin {
       .getLeavesOfType(VIEW_TYPE_PROJECT)
       .map((l) => l.view)
       .filter((v): v is ProjectView => v instanceof ProjectView);
+  }
+
+  /** Every project loaded right now: open boards first, then ones loaded for note sync. */
+  loadedProjects(): { url: string; project: Project }[] {
+    const out = new Map<string, Project>();
+    for (const v of this.projectViews()) if (v.currentProject) out.set(v.projectUrl, v.currentProject);
+    for (const p of this.sync.loadedProjects()) if (!out.has(p.url)) out.set(p.url, p.project);
+    return [...out].map(([url, project]) => ({ url, project }));
+  }
+
+  /** Find a project item by "owner/repo#12" or item id among the loaded projects. */
+  findItem(key: string | undefined, id: string | undefined): { item: Item; project: Project; url: string } | undefined {
+    for (const { url, project } of this.loadedProjects()) {
+      const item = project.items.find((i) => (id && i.id === id) || (key && itemKey(i.repository, i.number) === key));
+      if (item) return { item, project, url };
+    }
+    return undefined;
+  }
+
+  /** Open an item's edit dialog on its open board. False when no open board has it. */
+  editItem(projectUrl: string, itemId: string): boolean {
+    const view = this.projectViews().find((v) => v.projectUrl === projectUrl);
+    return !!view?.openItemById(itemId);
+  }
+
+  refreshLinksPanes(): void {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_LINKS)) {
+      if (leaf.view instanceof LinksView) leaf.view.refresh();
+    }
+  }
+
+  async openLinksPane(): Promise<void> {
+    let leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE_LINKS)[0];
+    if (!leaf) {
+      const right = this.app.workspace.getRightLeaf(false);
+      if (!right) return;
+      await right.setViewState({ type: VIEW_TYPE_LINKS, active: true });
+      leaf = right;
+    }
+    this.app.workspace.revealLeaf(leaf);
+  }
+
+  /**
+   * Rewrite bare mentions (GitHub URLs, owner/repo#12) as wikilinks to the items' notes, so
+   * Obsidian's own backlinks and graph see them. Only items with a synced note are linked.
+   */
+  private linkMentions(editor: Editor, file: TFile | null): void {
+    if (!file) return;
+    const text = editor.getValue();
+    const changes = [];
+    const missing = new Set<string>();
+    for (const ref of bareRefs(text)) {
+      const note = this.links.itemNote(undefined, ref.key);
+      if (!note) {
+        missing.add(ref.key);
+        continue;
+      }
+      if (note.path === file.path) continue;
+      const linktext = this.app.metadataCache.fileToLinktext(note, file.path, true);
+      const alias = ref.kind === "url" ? shortLabel(ref.key) : ref.text;
+      changes.push({ from: editor.offsetToPos(ref.start), to: editor.offsetToPos(ref.end), text: `[[${linktext}|${alias}]]` });
+    }
+    if (changes.length) editor.transaction({ changes });
+    const skipped = missing.size ? ` ${missing.size} item${missing.size === 1 ? " has" : "s have"} no note yet (turn on note sync for its project).` : "";
+    new Notice(
+      changes.length
+        ? `Linked ${changes.length} mention${changes.length === 1 ? "" : "s"} to item notes.${skipped}`
+        : `Nothing to link in this note.${skipped}`,
+    );
   }
 
   pickProject(): void {

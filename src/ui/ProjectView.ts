@@ -4,6 +4,8 @@ import type { Field, Item, Project, View } from "../model";
 import { parseProjectUrl } from "../github/projectUrl";
 import { applyView, boardColumnField, fieldById, groupItems, visibleFields, type Group } from "../views/layout";
 import { clampRefreshMinutes } from "../settings";
+import { itemKey } from "../links/refs";
+import { linksBadge, openNote } from "../links/linksUi";
 import { displayValue, isEmpty, localIsoDate } from "../views/values";
 import { ProjectEditor, type GroupTarget } from "../edit/ProjectEditor";
 import { isEditable, rawForGroupKey } from "../edit/fieldInput";
@@ -34,6 +36,7 @@ export class ProjectView extends ItemView {
   private refreshTimer?: number;
   private renderQueued = false;
   private drag?: { item: Item; laneKey: string };
+  private stopLinks?: () => void;
   readonly editor: ProjectEditor;
 
   constructor(leaf: WorkspaceLeaf, private readonly plugin: GitHubProjectsPlugin) {
@@ -114,10 +117,15 @@ export class ProjectView extends ItemView {
   async onOpen(): Promise<void> {
     this.render();
     this.scheduleRefresh();
+    // Linked-note badges follow edits anywhere in the vault.
+    this.stopLinks = this.plugin.links.onChange(() => {
+      if (this.project && !this.busy()) this.queueRender();
+    });
   }
 
   async onClose(): Promise<void> {
     if (this.refreshTimer) window.clearInterval(this.refreshTimer);
+    this.stopLinks?.();
   }
 
   scheduleRefresh(): void {
@@ -173,6 +181,7 @@ export class ProjectView extends ItemView {
       this.error = undefined;
       await this.plugin.rememberTitle(this.url, loaded.project.title);
       this.plugin.sync.schedule(this.url);
+      this.plugin.refreshLinksPanes();
       if (this.viewNumber !== undefined && !this.project.views.some((v) => v.number === this.viewNumber)) {
         this.viewNumber = undefined;
       }
@@ -363,14 +372,29 @@ export class ProjectView extends ItemView {
     if (!shown) new Notice(`Added "${item.title}", but this view's filter hides it.`, 8000);
   }
 
+  private linksBadge(parent: HTMLElement, item: Item): void {
+    const links = this.plugin.links;
+    if (!links.isReady) return;
+    linksBadge(parent, this.app, links.linkedNotes(item), links.itemNote(item.id, itemKey(item.repository, item.number)));
+  }
+
+  /** Open the edit dialog for an item of this board. False if the board doesn't have it. */
+  openItemById(id: string): boolean {
+    const item = this.project?.items.find((i) => i.id === id);
+    if (item) this.openItem(item);
+    return !!item;
+  }
+
   private openItem(item: Item): void {
-    if (this.project) new ItemModal(this.app, this.project, item, this.editor).open();
+    if (this.project) new ItemModal(this.app, this.project, item, this.editor, this.plugin.links).open();
   }
 
   private itemMenu(e: MouseEvent, item: Item, project: Project, view: View): void {
     e.preventDefault();
     const menu = new Menu();
     menu.addItem((i) => i.setTitle("Edit…").setIcon("pencil").onClick(() => this.openItem(item)));
+    const note = this.plugin.links.itemNote(item.id, itemKey(item.repository, item.number));
+    if (note) menu.addItem((i) => i.setTitle("Open item note").setIcon("sticky-note").onClick((ev) => openNote(this.app, note, ev as MouseEvent)));
     if (item.url) menu.addItem((i) => i.setTitle("Open on GitHub").setIcon("github").onClick(() => window.open(item.url)));
     const columnField = view.layout === "board" ? boardColumnField(project, view) : undefined;
     if (columnField && isEditable(columnField)) {
@@ -419,6 +443,8 @@ export class ProjectView extends ItemView {
     setIcon(top.createSpan({ cls: `ghp-state ${stateClass(item)}` }), stateIcon(item));
     if (item.repository) top.createSpan({ text: `${item.repository.split("/")[1]} #${item.number}` });
     else top.createSpan({ text: item.type === "DRAFT_ISSUE" ? "Draft" : "Private" });
+    top.createSpan({ cls: "ghp-spacer" });
+    this.linksBadge(top, item);
     const more = top.createEl("button", { cls: "clickable-icon ghp-card-more", attr: { "aria-label": "Item actions" } });
     setIcon(more, "more-horizontal");
     more.onclick = (e) => this.itemMenu(e, item, project, view);
@@ -471,6 +497,7 @@ export class ProjectView extends ItemView {
             setIcon(td.createSpan({ cls: `ghp-state ${stateClass(item)}` }), stateIcon(item));
             if (item.url) td.createEl("a", { text: item.title, href: item.url });
             else td.createSpan({ text: item.title });
+            this.linksBadge(td, item);
             const edit = td.createEl("button", { cls: "clickable-icon ghp-row-edit", attr: { "aria-label": "Edit item" } });
             setIcon(edit, "pencil");
             edit.onclick = () => this.openItem(item);
@@ -515,14 +542,14 @@ function layoutIcon(layout: View["layout"]): string {
   return layout === "board" ? "kanban-square" : layout === "roadmap" ? "gantt-chart" : "table";
 }
 
-function stateIcon(item: Item): string {
+export function stateIcon(item: Item): string {
   if (item.type === "DRAFT_ISSUE") return "circle-dashed";
   if (item.type === "REDACTED") return "lock";
   if (item.type === "PULL_REQUEST") return item.state === "MERGED" ? "git-merge" : "git-pull-request";
   return item.state === "CLOSED" ? "check-circle" : "circle-dot";
 }
 
-function stateClass(item: Item): string {
+export function stateClass(item: Item): string {
   if (item.type === "DRAFT_ISSUE" || item.type === "REDACTED") return "is-draft";
   return `is-${(item.state ?? "open").toLowerCase()}`;
 }

@@ -3,6 +3,9 @@ import type { Item, Project } from "../model";
 import type { ProjectEditor } from "../edit/ProjectEditor";
 import { canEditTitle, editableFields, isContentUrl } from "../edit/fieldInput";
 import { createFieldControl } from "./controls";
+import type { LinkIndex } from "../links/LinkIndex";
+import { itemKey } from "../links/refs";
+import { openNote, renderNoteList } from "../links/linksUi";
 
 /** Shows every editable field of one item; each change is saved immediately. */
 export class ItemModal extends Modal {
@@ -11,6 +14,7 @@ export class ItemModal extends Modal {
     private readonly project: Project,
     private readonly item: Item,
     private readonly editor: ProjectEditor,
+    private readonly links?: LinkIndex,
   ) {
     super(app);
   }
@@ -55,6 +59,8 @@ export class ItemModal extends Modal {
       if (item.labels.length) info.createDiv({ text: `Labels: ${item.labels.join(", ")}` });
     }
 
+    this.renderLinks(contentEl);
+
     new Setting(contentEl).addButton((b) =>
       b
         .setButtonText("Archive")
@@ -64,6 +70,37 @@ export class ItemModal extends Modal {
           this.close();
         }),
     );
+  }
+
+  /** The item's own note and the notes that mention or link to it. */
+  private renderLinks(el: HTMLElement): void {
+    const links = this.links;
+    if (!links?.isReady) return;
+    const { item } = this;
+    const own = links.itemNote(item.id, itemKey(item.repository, item.number));
+    const notes = links.linkedNotes(item);
+    const section = el.createDiv({ cls: "ghp-modal-links" });
+    const head = section.createDiv({ cls: "ghp-modal-links-head" });
+    head.createEl("h4", { text: notes.length ? `Linked notes (${notes.length})` : "Linked notes" });
+    if (own) {
+      const open = head.createEl("button", { text: "Open item note" });
+      open.onclick = (e) => {
+        this.close();
+        openNote(this.app, own, e);
+      };
+    }
+    if (notes.length) renderNoteList(section, this.app, notes, { hoverPopover: null }, () => this.close());
+    else {
+      const key = itemKey(item.repository, item.number);
+      section.createDiv({
+        cls: "ghp-muted",
+        text: key
+          ? `No notes mention ${key} yet. Paste its GitHub link or write ${key} in any note.`
+          : own
+            ? "No notes link to this item's note yet."
+            : "Draft issues can be linked once they have a note (turn on note sync for this project).",
+      });
+    }
   }
 
   onClose(): void {
