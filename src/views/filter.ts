@@ -25,7 +25,7 @@ interface Term {
 }
 
 export interface CompiledFilter {
-  test(item: Item): boolean;
+  test: (item: Item) => boolean;
   unsupported: string[];
   includesArchived: boolean;
 }

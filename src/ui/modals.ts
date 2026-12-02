@@ -106,7 +106,7 @@ export class ItemModal extends Modal {
   onClose(): void {
     // Flush a title or text box that still has focus, so closing with Esc doesn't lose the edit.
     const active = this.contentEl.ownerDocument.activeElement;
-    if (active instanceof HTMLInputElement && this.contentEl.contains(active)) active.blur();
+    if (active?.instanceOf(HTMLInputElement) && this.contentEl.contains(active)) active.blur();
     this.contentEl.empty();
   }
 }

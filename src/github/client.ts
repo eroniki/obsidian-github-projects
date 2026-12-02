@@ -17,6 +17,15 @@ import {
   UPDATE_PR_TITLE,
 } from "./queries";
 import type { ProjectRef } from "./projectUrl";
+import type {
+  AddDraftData,
+  AddExistingData,
+  ItemData,
+  ProjectItemsData,
+  ProjectMetaData,
+  RawItem,
+  ResolveContentData,
+} from "./raw";
 
 export interface HttpResponse {
   status: number;
@@ -73,7 +82,7 @@ export class GitHubClient implements ProjectApi {
     private readonly endpoint = "https://api.github.com/graphql",
   ) {}
 
-  async graphql<T = any>(query: string, variables: Record<string, unknown>): Promise<T> {
+  async graphql<T = unknown>(query: string, variables: Record<string, unknown>): Promise<T> {
     if (!this.token) throw new GitHubError("No GitHub token set. Add one in the plugin settings.");
     const res = await this.transport(this.endpoint, JSON.stringify({ query, variables }), {
       Authorization: `Bearer ${this.token}`,
@@ -89,21 +98,23 @@ export class GitHubClient implements ProjectApi {
   }
 
   async loadProject(ref: ProjectRef): Promise<LoadedProject> {
-    const meta = await this.graphql(projectMetaQuery(ref), { owner: ref.owner, number: ref.number });
+    const meta = await this.graphql<ProjectMetaData>(projectMetaQuery(ref), { owner: ref.owner, number: ref.number });
     const rawProject = meta?.owner?.projectV2;
     if (!rawProject) {
       throw new GitHubError(
         `Project ${ref.owner}#${ref.number} not found. Check the URL and that your token has the "project" (or "read:project") scope.`,
       );
     }
-    const items: unknown[] = [];
+    const items: RawItem[] = [];
     let after: string | null = null;
     for (let page = 0; page < MAX_ITEM_PAGES; page++) {
-      const data: any = await this.withRelations((r) => this.graphql(projectItemsQuery(r), { id: rawProject.id, after }));
+      const data = await this.withRelations((r) =>
+        this.graphql<ProjectItemsData>(projectItemsQuery(r), { id: rawProject.id, after }),
+      );
       const conn = data?.node?.items;
-      items.push(...(conn?.nodes ?? []).filter(Boolean));
+      items.push(...(conn?.nodes ?? []).filter((n): n is RawItem => n != null));
       if (!conn?.pageInfo?.hasNextPage) break;
-      after = conn.pageInfo.endCursor;
+      after = conn.pageInfo.endCursor ?? null;
     }
     return { project: normalizeProject(rawProject, items), viewer: meta?.viewer?.login ?? "" };
   }
@@ -131,15 +142,15 @@ export class GitHubClient implements ProjectApi {
   }
 
   async addDraft(projectId: string, title: string): Promise<Item> {
-    const data = await this.graphql(ADD_DRAFT, { projectId, title });
+    const data = await this.graphql<AddDraftData>(ADD_DRAFT, { projectId, title });
     return this.fetchItem(data?.addProjectV2DraftIssue?.projectItem?.id);
   }
 
   async addExisting(projectId: string, url: string): Promise<Item> {
-    const resolved = await this.graphql(RESOLVE_CONTENT, { url });
+    const resolved = await this.graphql<ResolveContentData>(RESOLVE_CONTENT, { url });
     const contentId = resolved?.resource?.id;
     if (!contentId) throw new GitHubError(`Couldn't find an issue or pull request at ${url}`);
-    const data = await this.graphql(ADD_EXISTING, { projectId, contentId });
+    const data = await this.graphql<AddExistingData>(ADD_EXISTING, { projectId, contentId });
     return this.fetchItem(data?.addProjectV2ItemById?.item?.id);
   }
 
@@ -163,7 +174,7 @@ export class GitHubClient implements ProjectApi {
 
   private async fetchItem(id: string | undefined): Promise<Item> {
     if (!id) throw new GitHubError("GitHub didn't return the new item");
-    const data = await this.withRelations((r) => this.graphql(itemQuery(r), { id }));
+    const data = await this.withRelations((r) => this.graphql<ItemData>(itemQuery(r), { id }));
     if (!data?.node) throw new GitHubError("Couldn't load the new item");
     return normalizeItem(data.node);
   }

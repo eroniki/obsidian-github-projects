@@ -159,7 +159,10 @@ export function toRaw(field: Field, value: unknown): string | { error: string } 
     if (value.length === 1) return toRaw(field, value[0]);
     return { error: "expected a single value" };
   }
-  const text = value instanceof Date ? value.toISOString().slice(0, 10) : String(value).trim();
+  let text: string;
+  if (value instanceof Date) text = value.toISOString().slice(0, 10);
+  else if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") text = String(value).trim();
+  else return { error: "expected a plain value" };
   switch (field.dataType) {
     case "SINGLE_SELECT": {
       const o = field.options?.find((x) => x.name.toLowerCase() === text.toLowerCase() || x.id === text);

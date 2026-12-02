@@ -18,7 +18,8 @@ export type FieldDataType =
   | "PARENT_ISSUE"
   | "SUB_ISSUES_PROGRESS"
   | "ISSUE_TYPE"
-  | string;
+  // Newer GitHub field types the plugin doesn't know yet; `string & {}` keeps the names above in autocomplete.
+  | (string & {});
 
 export interface SelectOption {
   id: string;
