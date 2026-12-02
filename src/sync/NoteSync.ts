@@ -7,6 +7,7 @@ import {
   noteBody,
   noteFileName,
   sameFrontmatter,
+  snapshotOf,
   type Frontmatter,
 } from "./noteModel";
 import { refText, wikilink, type RefWriter } from "./graphFields";
@@ -112,25 +113,37 @@ export class NoteSync {
       return path ? wikilink(path) : refText(ref);
     };
 
+    // One note that can't be written (a name the file system refuses, a locked file) is reported
+    // and skipped; the rest still sync.
+    const failed = (what: string, e: unknown) => report.errors.push(`${what}: ${e instanceof Error ? e.message : String(e)}`);
     for (const { item, note, fileName } of planned) {
       const fm = frontmatterFor(target.project, item, target.url, { tagPrefix, existingTags: note?.frontmatter.tags, writeRef });
-      if (note) {
-        if (!sameFrontmatter(note.frontmatter, fm)) {
-          await this.store.update(note.path, fm);
-          report.updated++;
+      try {
+        if (note) {
+          if (!sameFrontmatter(note.frontmatter, fm)) {
+            await this.store.update(note.path, fm);
+            report.updated++;
+          }
+        } else if (fileName) {
+          await this.store.create(folder, fileName, fm, noteBody(item));
+          report.created++;
         }
-      } else if (fileName) {
-        await this.store.create(folder, fileName, fm, noteBody(item));
-        report.created++;
+      } catch (e) {
+        failed(note?.basename ?? item.title, e);
+        continue;
       }
-      this.snapshots.set(target.url, item.id, fm);
+      this.snapshots.set(target.url, item.id, snapshotOf(target.project, fm));
     }
 
     // Items deleted from the project: keep the note (it may hold the user's writing) but mark it.
     for (const [id, note] of byId) {
       if (!live.has(id) && note.frontmatter[KEY.archived] !== true) {
-        await this.store.update(note.path, { [KEY.archived]: true });
-        report.updated++;
+        try {
+          await this.store.update(note.path, { [KEY.archived]: true });
+          report.updated++;
+        } catch (e) {
+          failed(note.basename, e);
+        }
       }
     }
     await this.snapshots.save();
@@ -164,7 +177,7 @@ export class NoteSync {
       tagPrefix: this.options().tagPrefix,
       existingTags: note.frontmatter.tags,
     });
-    this.snapshots.set(target.url, item.id, fm);
+    this.snapshots.set(target.url, item.id, snapshotOf(target.project, fm));
     await this.store.update(note.path, fm);
     await this.snapshots.save();
     return { pushed: results.filter(Boolean).length, errors: named };

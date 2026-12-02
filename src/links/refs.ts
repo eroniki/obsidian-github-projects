@@ -29,9 +29,10 @@ export function shortLabel(key: string): string {
 }
 
 const URL_RE = /https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)\/(?:issues|pull)\/(\d+)(?:[/?#][^\s)\]>"']*)?/g;
-// Owner names have no dots, so "x.com/a#1" and the tail of a URL can't match; the lookbehind
-// keeps it from starting in the middle of a word or path.
-const SHORT_RE = /(?<![\w./@#-])([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\/([A-Za-z0-9._-]+)#(\d+)(?![\w-])/g;
+// Owner names have no dots, so "x.com/a#1" and the tail of a URL can't match; the leading group
+// keeps it from starting in the middle of a word or path. (No lookbehind: iOS before 16.4 can't
+// parse one, and the plugin wouldn't load there at all.)
+const SHORT_RE = /(^|[^\w./@#-])([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\/([A-Za-z0-9._-]+)#(\d+)(?![\w-])/g;
 
 /** Replace the parts of the text that can't hold a mention with spaces, keeping positions. */
 export function mask(text: string, opts: { links?: boolean; frontmatter?: boolean } = {}): string {
@@ -78,8 +79,9 @@ function scan(masked: string, original: string): Ref[] {
   let rest = masked;
   for (const r of refs) rest = rest.slice(0, r.start) + " ".repeat(r.end - r.start) + rest.slice(r.end);
   for (const m of rest.matchAll(SHORT_RE)) {
-    const start = m.index ?? 0;
-    refs.push({ key: `${m[1]}/${m[2]}#${m[3]}`.toLowerCase(), kind: "short", start, end: start + m[0].length, text: original.slice(start, start + m[0].length) });
+    const start = (m.index ?? 0) + m[1].length;
+    const end = (m.index ?? 0) + m[0].length;
+    refs.push({ key: `${m[2]}/${m[3]}#${m[4]}`.toLowerCase(), kind: "short", start, end, text: original.slice(start, end) });
   }
   return refs.sort((a, b) => a.start - b.start);
 }

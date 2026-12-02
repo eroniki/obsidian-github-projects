@@ -28,6 +28,9 @@ export const KEY = {
 
 const RESERVED = new Set<string>([...Object.values(KEY), ...Object.values(REL_KEY), TAGS_KEY]);
 
+/** Managed keys that are never sent to GitHub (older snapshots still hold them). */
+const RESERVED_READONLY = new Set<string>([...RESERVED].filter((k) => k !== KEY.title));
+
 export type Frontmatter = Record<string, unknown>;
 
 export function slug(name: string): string {
@@ -175,6 +178,25 @@ export function toRaw(field: Field, value: unknown): string | { error: string } 
   }
 }
 
+/**
+ * What sync remembers about a note: only the keys that are sent back to GitHub (title and the
+ * editable fields). Everything else is rewritten from GitHub anyway, and plugin data stays small.
+ */
+export function snapshotOf(project: Project, fm: Frontmatter): Frontmatter {
+  const out: Frontmatter = { [KEY.title]: fm[KEY.title] ?? null };
+  for (const key of fieldKeys(project).keys()) out[key] = fm[key] ?? null;
+  return out;
+}
+
+/**
+ * Whether a note may hold edits to send, judged from the snapshot alone (no project needed).
+ * Writing in the note's body, or changing tags and other properties, doesn't count.
+ */
+export function mayHaveEdits(fm: Frontmatter, snapshot: Frontmatter | undefined): boolean {
+  if (!snapshot) return false;
+  return Object.keys(snapshot).some((k) => !RESERVED_READONLY.has(k) && !same(fm[k], snapshot[k]));
+}
+
 /** Whether the note's managed keys already match. Used to skip needless writes. */
 export function sameFrontmatter(current: Frontmatter, wanted: Frontmatter): boolean {
   return Object.keys(wanted).every((k) => same(current[k], wanted[k]));
@@ -189,7 +211,14 @@ const UNSAFE = /[\\/:*?"<>|#^[\]]/g;
 
 /** A readable, unique file name for a new note: "Fix login bug.md", or "Fix login bug (app#12).md" on a clash. */
 export function noteFileName(item: Item, taken: Set<string>): string {
-  const base = item.title.replace(UNSAFE, " ").replace(/\s+/g, " ").trim().slice(0, 100) || "Untitled";
+  // No leading dots: Obsidian hides dotfiles, so the note would be made again (and fail) on every sync.
+  const base =
+    item.title
+      .replace(UNSAFE, " ")
+      .replace(/\s+/g, " ")
+      .replace(/^[.\s]+/, "")
+      .slice(0, 100)
+      .trim() || "Untitled";
   const candidates = [base];
   if (item.repository && item.number) candidates.push(`${base} (${item.repository.split("/")[1]}#${item.number})`);
   candidates.push(`${base} (${item.id.slice(-6)})`);
