@@ -1,11 +1,14 @@
 import { App, Notice, PluginSettingTab, Setting } from "obsidian";
 import type GitHubProjectsPlugin from "./main";
 import { parseProjectUrl } from "./github/projectUrl";
+import type { SyncState } from "./sync/SyncManager";
 
 export interface SavedProject {
   url: string;
   /** Display name, filled in after the first successful load. */
   title?: string;
+  /** Vault folder that holds one note per item; empty turns note sync off. */
+  notesFolder?: string;
 }
 
 export interface GitHubProjectsSettings {
@@ -13,12 +16,15 @@ export interface GitHubProjectsSettings {
   projects: SavedProject[];
   /** Minutes between automatic refreshes of open boards; 0 disables. */
   refreshMinutes: number;
+  /** Last frontmatter synced for each item, per project URL (used to spot edits made in notes). */
+  syncState: SyncState;
 }
 
 export const DEFAULT_SETTINGS: GitHubProjectsSettings = {
   token: "",
   projects: [],
   refreshMinutes: 0,
+  syncState: {},
 };
 
 /** 0 (off) or at least one minute, so a typo like 0.001 can't hammer the GitHub API. */
@@ -62,13 +68,37 @@ export class GitHubProjectsSettingTab extends PluginSettingTab {
         }),
       );
 
-    new Setting(containerEl).setName("Projects").setHeading();
+    new Setting(containerEl)
+      .setName("Projects")
+      .setDesc(
+        "Give a project a notes folder to keep one note per item there. Each note's frontmatter holds the item's fields " +
+          "(handy for Dataview and Bases); editing title or a project field in a note sends the change to GitHub.",
+      )
+      .setHeading();
 
     for (const [index, project] of this.plugin.settings.projects.entries()) {
       new Setting(containerEl)
         .setName(project.title ?? project.url)
         .setDesc(project.title ? project.url : "")
         .addButton((b) => b.setButtonText("Open").onClick(() => this.plugin.openProject(project.url)))
+        .addText((text) =>
+          text
+            .setPlaceholder("Notes folder (off)")
+            .setValue(project.notesFolder ?? "")
+            .onChange(async (value) => {
+              project.notesFolder = value.trim() || undefined;
+              await this.plugin.saveSettings();
+            }),
+        )
+        .addExtraButton((b) =>
+          b
+            .setIcon("refresh-cw")
+            .setTooltip("Sync notes now")
+            .onClick(() => {
+              if (!project.notesFolder) new Notice("Type a notes folder first.");
+              else void this.plugin.sync.syncProject(project.url);
+            }),
+        )
         .addExtraButton((b) =>
           b
             .setIcon("trash")

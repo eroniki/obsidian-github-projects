@@ -1,8 +1,9 @@
-import { Notice, Plugin, requestUrl, SuggestModal, type App } from "obsidian";
-import { GitHubClient, type Transport } from "./github/client";
+import { Notice, Plugin, requestUrl, SuggestModal, TFile, type App } from "obsidian";
+import { GitHubClient, type ProjectApi, type Transport } from "./github/client";
 import { parseProjectUrl } from "./github/projectUrl";
 import { DEFAULT_SETTINGS, GitHubProjectsSettingTab, type GitHubProjectsSettings, type SavedProject } from "./settings";
 import { ProjectView, VIEW_TYPE_PROJECT } from "./ui/ProjectView";
+import { SyncManager } from "./sync/SyncManager";
 
 /** requestUrl goes through Obsidian's network layer, which avoids CORS and works on mobile. */
 const obsidianTransport: Transport = async (url, body, headers) => {
@@ -18,9 +19,18 @@ const obsidianTransport: Transport = async (url, body, headers) => {
 
 export default class GitHubProjectsPlugin extends Plugin {
   settings: GitHubProjectsSettings = DEFAULT_SETTINGS;
+  sync!: SyncManager;
 
   async onload(): Promise<void> {
     await this.loadSettings();
+    this.sync = new SyncManager(this);
+    this.register(() => this.sync.unload());
+    this.registerEvent(
+      this.app.metadataCache.on("changed", (file) => {
+        if (file instanceof TFile && file.extension === "md") this.sync.noteChanged(file);
+      }),
+    );
+    this.addCommand({ id: "sync-notes", name: "Sync project notes", callback: () => this.sync.syncAllProjects() });
     this.registerView(VIEW_TYPE_PROJECT, (leaf) => new ProjectView(leaf, this));
     this.addSettingTab(new GitHubProjectsSettingTab(this.app, this));
 
@@ -35,6 +45,16 @@ export default class GitHubProjectsPlugin extends Plugin {
 
   client(): GitHubClient {
     return new GitHubClient(this.settings.token, obsidianTransport);
+  }
+
+  /** A ProjectApi that always writes with the current token, even if it changes later. */
+  api(): ProjectApi {
+    return new Proxy({} as ProjectApi, {
+      get: (_t, prop: keyof ProjectApi) => {
+        const client = this.client();
+        return (client[prop] as (...a: unknown[]) => unknown).bind(client);
+      },
+    });
   }
 
   projectViews(): ProjectView[] {
@@ -85,6 +105,7 @@ export default class GitHubProjectsPlugin extends Plugin {
   async loadSettings(): Promise<void> {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
     this.settings.projects = [...(this.settings.projects ?? [])];
+    this.settings.syncState = { ...(this.settings.syncState ?? {}) };
   }
 
   async saveSettings(): Promise<void> {

@@ -18,13 +18,15 @@ View and edit your [GitHub Projects](https://docs.github.com/issues/planning-and
   - click a card to edit its title and every single select, iteration, date, number and text field
   - click a table cell to edit it in place
   - **+ Add item** creates a draft issue, or adds an existing issue or PR when you paste its URL
+- **Items as notes** (optional, per project): one note per item with its fields in frontmatter, ready for Dataview and Bases.
+  Editing `title` or a project field in a note sends the change to GitHub; everything else is refreshed from GitHub.
 - Works on desktop and mobile
 
 ### Roadmap
 
 1. Read-only Board and Table views ✓
-2. Editing: drag cards between columns, inline field edits, new draft items, archive ← *you are here*
-3. Items as notes (frontmatter sync for Dataview and Bases), Roadmap layout, embeddable boards in notes
+2. Editing: drag cards between columns, inline field edits, new draft items, archive ✓
+3. Items as notes ← *in progress* (frontmatter sync for Dataview and Bases), Roadmap layout, embeddable boards in notes
 4. Polish and community plugin release
 
 ## Setup
@@ -37,6 +39,45 @@ View and edit your [GitHub Projects](https://docs.github.com/issues/planning-and
 3. Run the **GitHub Projects: Open project** command or click the ribbon icon.
 
 The token is stored in the vault's `.obsidian/plugins/github-projects/data.json`. Don't sync that file anywhere public.
+
+## Items as notes
+
+In **Settings → GitHub Projects**, type a folder next to a project (for example `GitHub/Roadmap`).
+The plugin then keeps one note per item in that folder:
+
+```yaml
+---
+title: Fix login bug
+type: issue          # issue, pull_request or draft
+state: open
+repo: eroniki/app
+number: 12
+github_url: https://github.com/eroniki/app/issues/12
+assignees: [eroniki]
+labels: [bug]
+milestone: null
+status: In Progress  # one key per project field: single select, iteration, text, number, date
+sprint: Sprint 2
+estimate: 3
+due_date: 2026-12-05
+archived: false
+ghp_id: PVTI_...     # links the note to the item; don't change it
+ghp_project: https://github.com/users/eroniki/projects/1
+---
+```
+
+- Notes sync whenever a board is opened, refreshed or edited, and with the **Sync project notes** command.
+- Change `title`, `status`, `sprint`, `estimate`, … in a note and the change is sent to GitHub a moment later.
+  Option names and iteration titles are matched case-insensitively; anything that doesn't match is reported and put back.
+- Other keys (state, labels, assignees, …) come from GitHub and are overwritten on sync. Your own keys and the
+  note body are never touched, and notes are never renamed or deleted. If an item leaves the project, its note gets `archived: true`.
+- Field names become keys in lowercase with underscores (`Due date` → `due_date`).
+
+Example Dataview query:
+
+```dataview
+TABLE status, sprint, assignees FROM "GitHub/Roadmap" WHERE !archived AND status != "Done" SORT sprint
+```
 
 ## Filter support
 

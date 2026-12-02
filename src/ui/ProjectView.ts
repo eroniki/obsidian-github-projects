@@ -5,7 +5,6 @@ import { parseProjectUrl } from "../github/projectUrl";
 import { applyView, boardColumnField, fieldById, groupItems, visibleFields, type Group } from "../views/layout";
 import { clampRefreshMinutes } from "../settings";
 import { displayValue, isEmpty, localIsoDate } from "../views/values";
-import type { ProjectApi } from "../github/client";
 import { ProjectEditor, type GroupTarget } from "../edit/ProjectEditor";
 import { isEditable, rawForGroupKey } from "../edit/fieldInput";
 import { createFieldControl } from "./controls";
@@ -39,21 +38,30 @@ export class ProjectView extends ItemView {
 
   constructor(leaf: WorkspaceLeaf, private readonly plugin: GitHubProjectsPlugin) {
     super(leaf);
-    // Always write with the current token, even if it changes while the tab is open.
-    const api = new Proxy({} as ProjectApi, {
-      get: (_t, prop: keyof ProjectApi) => {
-        const client = this.plugin.client();
-        return (client[prop] as (...a: unknown[]) => unknown).bind(client);
+    this.editor = new ProjectEditor(this.plugin.api(), () => this.project, {
+      changed: () => {
+        this.queueRender();
+        this.plugin.sync.schedule(this.url);
       },
-    });
-    this.editor = new ProjectEditor(api, () => this.project, {
-      changed: () => this.queueRender(),
       failed: (message, fromGitHub) => {
         new Notice(fromGitHub ? `GitHub didn't accept the change: ${message}` : message, 8000);
         // A multi-step write may have half-applied on GitHub; reload to show the truth.
         if (fromGitHub) void this.reload();
       },
     });
+  }
+
+  get projectUrl(): string {
+    return this.url;
+  }
+
+  get currentProject(): Project | undefined {
+    return this.project;
+  }
+
+  /** Redraw after something outside the view (note sync) changed the project. */
+  refresh(): void {
+    this.queueRender();
   }
 
   /** Coalesce bursts of edits into one re-render per frame. */
@@ -164,6 +172,7 @@ export class ProjectView extends ItemView {
       this.viewer = loaded.viewer;
       this.error = undefined;
       await this.plugin.rememberTitle(this.url, loaded.project.title);
+      this.plugin.sync.schedule(this.url);
       if (this.viewNumber !== undefined && !this.project.views.some((v) => v.number === this.viewNumber)) {
         this.viewNumber = undefined;
       }
