@@ -1,6 +1,6 @@
 {
   "name": "obsidian-github-projects",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "View and edit GitHub Projects (v2) inside Obsidian",
   "main": "main.js",
   "scripts": {
