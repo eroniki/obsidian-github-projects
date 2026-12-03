@@ -1,8 +1,8 @@
 {
   "id": "github-projects",
   "name": "GitHub Projects",
-  "version": "0.1.0",
-  "minAppVersion": "1.5.0",
+  "version": "0.2.0",
+  "minAppVersion": "1.7.2",
   "description": "View and edit GitHub Projects boards and tables, sync items to notes, and see their links and dependencies.",
   "author": "eroniki",
   "authorUrl": "https://github.com/eroniki",

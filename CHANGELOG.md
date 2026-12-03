@@ -6,6 +6,13 @@ All notable changes to this plugin are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
+### Changed
+
+- The plugin now needs Obsidian 1.7.2 or newer (it was 1.5.0). It waits for a tab to open, which older versions
+  don't support, and Obsidian's plugin review flagged this.
+
 ## [0.1.0] - 2026-12-02
 
 First public release.
@@ -26,5 +33,6 @@ First public release.
 - Backlinks: notes that mention an item by URL, `owner/repo#12` or a link to its note show on its card, in its
   dialog and in the GitHub links pane, and a command turns bare mentions into links.
 
-[Unreleased]: https://github.com/eroniki/obsidian-github-projects/compare/0.1.0...HEAD
+[Unreleased]: https://github.com/eroniki/obsidian-github-projects/compare/0.2.0...HEAD
+[0.2.0]: https://github.com/eroniki/obsidian-github-projects/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/eroniki/obsidian-github-projects/releases/tag/0.1.0
