@@ -13,6 +13,9 @@ Link the repository folder into a test vault as `<vault>/.obsidian/plugins/githu
 (or copy `main.js`, `manifest.json` and `styles.css` there) and reload Obsidian. Use a test vault
 and a throwaway GitHub project: the plugin writes to both.
 
+Never put real tokens, repository or project names, item titles or people in tests, fixtures, screenshots or
+issues. Tests use made-up repositories (`eroniki/app`, `o/r`), project ids (`PVT_1`) and notes (`Items/Login.md`).
+
 ## Before you open a pull request
 
 ```bash

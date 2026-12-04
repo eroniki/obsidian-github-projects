@@ -58,6 +58,7 @@ jobs:
             dist/
             dist-notes.md
           if-no-files-found: error
+          retention-days: 1
   release:
     needs: build
     runs-on: ubuntu-latest

@@ -1,4 +1,6 @@
-.ghp-root { padding: 0 !important; display: flex; flex-direction: column; }
+.ghp-root { display: flex; flex-direction: column; }
+/* The view's own content element, so it has to outrank Obsidian's .view-content padding without !important. */
+.workspace-leaf-content[data-type="github-project-view"] .view-content.ghp-root { padding: 0; }
 .ghp-header { padding: 8px 12px 0; border-bottom: 1px solid var(--background-modifier-border); }
 .ghp-title-row { display: flex; align-items: center; gap: 8px; }
 .ghp-title { margin: 4px 0; flex: 1; }
@@ -132,8 +134,10 @@
 .ghp-graph-root {
   display: flex;
   flex-direction: column;
-  padding: 0 !important;
   overflow: hidden;
+}
+.workspace-leaf-content[data-type="github-projects-graph"] .view-content.ghp-graph-root {
+  padding: 0;
 }
 .ghp-graph-header {
   display: flex;

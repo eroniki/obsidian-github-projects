@@ -5,7 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. **Never paste your GitHub token** in an issue, screenshot or log.
+        Thanks for reporting. **Never paste your GitHub token** in an issue, screenshot or log, and remove
+        repository, project and item names and people you don't want public.
   - type: textarea
     id: what
     attributes:
