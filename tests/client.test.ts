@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GitHubClient, type Transport } from "../src/github/client";
+import { GitHubClient, rateLimitWaitMs, type HttpResponse, type Transport } from "../src/github/client";
 
 /** The JSON body GitHubClient posts. */
 type GqlBody = { query: string; variables: Record<string, unknown> };
@@ -133,6 +133,61 @@ describe("GitHubClient", () => {
       new GitHubClient("t", missing).loadProject({ ownerType: "organization", owner: "acme", number: 9 }),
     ).rejects.toThrow(/not found/);
     await expect(new GitHubClient("", missing).graphql("q", {})).rejects.toThrow(/No GitHub token/);
+  });
+});
+
+describe("rate limiting", () => {
+  const ok: HttpResponse = { status: 200, json: { data: { viewer: { login: "x" } } } };
+  const ENDPOINT = "https://api.github.com/graphql";
+
+  /** A client whose transport answers from `replies` in order and whose sleeps are recorded, not waited. */
+  function client(replies: HttpResponse[]) {
+    const waits: number[] = [];
+    let calls = 0;
+    const transport: Transport = async () => replies[Math.min(calls++, replies.length - 1)];
+    const c = new GitHubClient("t", transport, ENDPOINT, async (ms) => void waits.push(ms));
+    return { c, waits, calls: () => calls };
+  }
+
+  it("waits for Retry-After and retries, for reads and writes alike", async () => {
+    const t = client([{ status: 403, json: { message: "secondary rate limit" }, headers: { "Retry-After": "3" } }, ok]);
+    expect(await t.c.graphql("q", {})).toEqual({ viewer: { login: "x" } });
+    expect(t.waits).toEqual([3000]);
+    expect(t.calls()).toBe(2);
+  });
+
+  it("retries GraphQL's 200 RATE_LIMITED answer", async () => {
+    const limited = { status: 200, json: { errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] }, headers: { "retry-after": "1" } };
+    const t = client([limited, ok]);
+    await t.c.graphql("q", {});
+    expect(t.waits).toEqual([1000]);
+  });
+
+  it("gives up after two retries", async () => {
+    const t = client([{ status: 429, json: null, headers: { "retry-after": "2" } }]);
+    await expect(t.c.graphql("q", {})).rejects.toThrow(/rate limiting/);
+    expect(t.waits).toEqual([2000, 2000]);
+    expect(t.calls()).toBe(3);
+  });
+
+  it("doesn't hold the view for a long wait, and says when to try again", async () => {
+    const t = client([{ status: 403, json: { message: "API rate limit exceeded" }, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor(Date.now() / 1000) + 600) } }]);
+    await expect(t.c.graphql("q", {})).rejects.toThrow(/Try again in 10 minutes/);
+    expect(t.waits).toEqual([]);
+    expect(t.calls()).toBe(1);
+  });
+
+  it("works out the wait from GitHub's headers", () => {
+    const now = 1_000_000_000_000;
+    expect(rateLimitWaitMs({ status: 429, json: null, headers: { "retry-after": "5" } }, now)).toBe(5000);
+    expect(
+      rateLimitWaitMs({ status: 403, json: null, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(now / 1000 + 4) } }, now),
+    ).toBe(4000);
+    // A secondary limit without headers: GitHub asks for at least a minute.
+    expect(rateLimitWaitMs({ status: 403, json: { message: "You have exceeded a secondary rate limit" } }, now)).toBe(60_000);
+    // A plain 403 (no access) is not a rate limit.
+    expect(rateLimitWaitMs({ status: 403, json: { message: "Resource not accessible" } }, now)).toBeUndefined();
+    expect(rateLimitWaitMs(ok, now)).toBeUndefined();
   });
 });
 
