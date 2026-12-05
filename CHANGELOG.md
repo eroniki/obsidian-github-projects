@@ -6,6 +6,12 @@ All notable changes to this plugin are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- When GitHub rate limits a request, the plugin waits as GitHub asks (`Retry-After`, or until the limit resets)
+  and tries again, up to twice, for loads and edits alike. When the wait is longer than ten seconds it stops and
+  says how many minutes to wait, instead of showing GitHub's raw error.
+
 ## [0.2.0] - 2026-12-03
 
 ### Changed

@@ -23,7 +23,7 @@ const obsidianTransport: Transport = async (url, body, headers) => {
   } catch {
     json = { message: res.text };
   }
-  return { status: res.status, json };
+  return { status: res.status, json, headers: res.headers };
 };
 
 export default class GitHubProjectsPlugin extends Plugin {
