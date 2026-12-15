@@ -15,7 +15,8 @@ keep one note per item, and see how items link to your notes and to each other.
   there is no telemetry.
 - **Your token is stored in plain text** in `.obsidian/plugins/github-projects/data.json`. See [SECURITY.md](SECURITY.md).
 - **It writes to your vault** only where you ask: item notes in the folder you choose for a project, and
-  Obsidian's graph color groups when you run the color command.
+  Obsidian's graph color groups when you run the color command, and board canvases in the folder you choose
+  when you open a view as canvas.
 
 ## Install
 
@@ -160,6 +161,19 @@ quotes, `*` wildcards, `is:` (open, closed, merged, draft, issue, pr, archived),
 `label:`, `repo:`, `milestone:`, `title:`, any custom field by name (spaces become hyphens), number and date comparisons
 (`>`, `>=`, `<`, `<=`, `a..b`), `@today±N[d|w|m|y]`, and iteration tokens `@current`, `@next`, `@previous`.
 Anything else (for example `updated:`) is ignored and shown as a warning above the view.
+
+## Board canvas
+
+The **layout-grid** button in a project view's header, or the command **Open current view as canvas**, writes the project view to a canvas file
+in your vault (folder **Board canvases**, changeable in settings) and opens it in Obsidian's own Canvas. Columns
+are groups, items are cards with their key, title, labels, fields and assignees, done cards are green, and
+swimlanes stack under each other. The canvas updates each time the project view refreshes. Your own notes, cards and
+arrows on it are kept, and a card you moved stays where you put it until the project view changes. Delete the canvas
+file to stop the updates.
+
+The GitHub Projects, GitLab Boards and Jira Boards plugins share this canvas code, so a board looks the same
+whichever service it comes from. `src/canvas/boardCanvas.ts`, `src/canvas/canvasFile.ts` and
+`tests/boardCanvas.test.ts` are identical in all three repositories; change them in all three together.
 
 ## Development
 

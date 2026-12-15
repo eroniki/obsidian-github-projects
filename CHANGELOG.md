@@ -6,6 +6,12 @@ All notable changes to this plugin are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Open as canvas**: writes the project view to a canvas file and opens it in Obsidian's Canvas, columns as groups and
+  items as cards, the same look as the GitLab, GitHub and Jira board plugins. The canvas updates when the project view
+  refreshes and keeps your own notes and arrows on it.
+
 ### Fixed
 
 - When GitHub rate limits a request, the plugin waits as GitHub asks (`Retry-After`, or until the limit resets)

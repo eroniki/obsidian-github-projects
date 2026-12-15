@@ -3,6 +3,7 @@ import type GitHubProjectsPlugin from "./main";
 import { parseProjectUrl } from "./github/projectUrl";
 import type { SyncState } from "./sync/SyncManager";
 import { normalizePrefix } from "./sync/graphFields";
+import { DEFAULT_CANVAS_FOLDER, type CanvasSettings } from "./canvas/canvasFile";
 
 export interface SavedProject {
   url: string;
@@ -12,7 +13,7 @@ export interface SavedProject {
   notesFolder?: string;
 }
 
-export interface GitHubProjectsSettings {
+export interface GitHubProjectsSettings extends CanvasSettings {
   token: string;
   projects: SavedProject[];
   /** Minutes between automatic refreshes of open boards; 0 disables. */
@@ -29,6 +30,8 @@ export const DEFAULT_SETTINGS: GitHubProjectsSettings = {
   refreshMinutes: 0,
   syncState: {},
   tagPrefix: "gh",
+  canvasFolder: DEFAULT_CANVAS_FOLDER,
+  canvases: {},
 };
 
 /** 0 (off) or at least one minute, so a typo like 0.001 can't hammer the GitHub API. */
@@ -70,6 +73,19 @@ export class GitHubProjectsSettingTab extends PluginSettingTab {
           this.plugin.settings.refreshMinutes = clampRefreshMinutes(Number(value));
           await this.plugin.saveSettings();
         }),
+      );
+
+    new Setting(containerEl)
+      .setName("Canvas folder")
+      .setDesc("Where \u201cOpen as canvas\u201d puts board canvases. Each canvas updates when its project refreshes; your own notes and arrows on it are kept.")
+      .addText((text) =>
+        text
+          .setPlaceholder(DEFAULT_CANVAS_FOLDER)
+          .setValue(this.plugin.settings.canvasFolder)
+          .onChange(async (value) => {
+            this.plugin.settings.canvasFolder = value.trim();
+            await this.plugin.saveSettings();
+          }),
       );
 
     new Setting(containerEl)

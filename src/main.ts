@@ -13,6 +13,8 @@ import { GraphView, VIEW_TYPE_GRAPH } from "./graph/GraphView";
 import { colorGroups, colorTargets, type ColorTarget } from "./graph/graphColors";
 import { applyGraphColors } from "./graph/applyColors";
 import { normalizePrefix } from "./sync/graphFields";
+import { refreshBoardCanvas, showBoardCanvas, trackCanvasRenames } from "./canvas/canvasFile";
+import type { CanvasBoard } from "./canvas/boardCanvas";
 
 /** requestUrl goes through Obsidian's network layer, which avoids CORS and works on mobile. */
 const obsidianTransport: Transport = async (url, body, headers) => {
@@ -70,6 +72,17 @@ export default class GitHubProjectsPlugin extends Plugin {
       name: "Color the graph view by a project field",
       callback: () => this.withProject((url) => void this.colorGraph(url)),
     });
+    this.addCommand({
+      id: "open-as-canvas",
+      name: "Open current view as canvas",
+      checkCallback: (checking) => {
+        const view = this.app.workspace.getActiveViewOfType(ProjectView);
+        if (!view) return false;
+        if (!checking) view.openCanvas();
+        return true;
+      },
+    });
+    trackCanvasRenames(this, () => this.settings, () => this.saveData(this.settings));
     this.addSettingTab(new GitHubProjectsSettingTab(this.app, this));
 
     this.addRibbonIcon("kanban-square", "Open GitHub project", () => this.pickProject());
@@ -282,6 +295,17 @@ export default class GitHubProjectsPlugin extends Plugin {
     this.settings = { ...DEFAULT_SETTINGS, ...saved };
     this.settings.projects = [...(this.settings.projects ?? [])];
     this.settings.syncState = { ...(this.settings.syncState ?? {}) };
+    this.settings.canvases = { ...(this.settings.canvases ?? {}) };
+  }
+
+  /** Writes a project view's canvas and opens it. */
+  showCanvas(key: string, board: CanvasBoard): Promise<void> {
+    return showBoardCanvas(this.app, this.settings, () => this.saveData(this.settings), key, board);
+  }
+
+  /** Updates a project view's canvas, when it has one. */
+  refreshCanvas(key: string, board: CanvasBoard): Promise<void> {
+    return refreshBoardCanvas(this.app, this.settings, () => this.saveData(this.settings), key, board);
   }
 
   async saveSettings(): Promise<void> {
