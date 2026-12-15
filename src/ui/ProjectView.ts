@@ -11,8 +11,13 @@ import { ProjectEditor, type GroupTarget } from "../edit/ProjectEditor";
 import { isEditable, rawForGroupKey } from "../edit/fieldInput";
 import { createFieldControl } from "./controls";
 import { AddItemModal, ItemModal } from "./modals";
+import { githubCanvas } from "../canvas/fromGitHub";
+import type { CanvasBoard } from "../canvas/boardCanvas";
 
 export const VIEW_TYPE_PROJECT = "github-project-view";
+
+/** One canvas per project view. */
+const canvasKey = (url: string, view: View) => `${url}#${view.number}`;
 
 /** Marks a drag as one of our cards, so a file or text dragged over a column is not taken for one. */
 const DRAG_TYPE = "application/x-github-projects-item";
@@ -187,6 +192,8 @@ export class ProjectView extends ItemView {
       if (this.viewNumber !== undefined && !this.project.views.some((v) => v.number === this.viewNumber)) {
         this.viewNumber = undefined;
       }
+      // Any view of this project that has a canvas gets it updated (only views opened as canvas have one).
+      for (const v of this.project.views) await this.plugin.refreshCanvas(canvasKey(this.url, v), this.canvasBoard(this.project, v));
     } catch (e) {
       if (url === this.url) this.error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -222,6 +229,28 @@ export class ProjectView extends ItemView {
     }
   }
 
+  /** A view as the shared board canvas (its saved filter only, not the quick filter). */
+  private canvasBoard(project: Project, view: View): CanvasBoard {
+    const links = this.plugin.links;
+    return githubCanvas({
+      project,
+      view,
+      viewer: this.viewer,
+      today: localIsoDate(new Date()),
+      noteFor: (item) => links.itemNote(item.id, itemKey(item.repository, item.number))?.path,
+    });
+  }
+
+  /** Writes the current view to a .canvas file in the vault and opens it in Obsidian's Canvas. */
+  openCanvas(): void {
+    const view = this.currentView();
+    if (!this.project || !view) {
+      new Notice("Load the project first.");
+      return;
+    }
+    void this.plugin.showCanvas(canvasKey(this.url, view), this.canvasBoard(this.project, view));
+  }
+
   private build(root: HTMLElement): void {
     root.empty();
     root.addClass("ghp-root");
@@ -241,6 +270,9 @@ export class ProjectView extends ItemView {
     const graph = titleRow.createEl("button", { cls: "clickable-icon", attr: { "aria-label": "Dependency graph" } });
     setIcon(graph, "git-fork");
     graph.onclick = () => void this.plugin.openGraph(this.url);
+    const canvas = titleRow.createEl("button", { cls: "clickable-icon", attr: { "aria-label": "Open as canvas" } });
+    setIcon(canvas, "layout-grid");
+    canvas.onclick = () => this.openCanvas();
 
     if (this.error) {
       root.createDiv({ cls: "ghp-error", text: this.error });
