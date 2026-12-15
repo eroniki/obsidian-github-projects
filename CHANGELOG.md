@@ -6,6 +6,8 @@ All notable changes to this plugin are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
 ### Added
 
 - **Open as canvas**: writes the project view to a canvas file and opens it in Obsidian's Canvas, columns as groups and
@@ -45,6 +47,7 @@ First public release.
 - Backlinks: notes that mention an item by URL, `owner/repo#12` or a link to its note show on its card, in its
   dialog and in the GitHub links pane, and a command turns bare mentions into links.
 
-[Unreleased]: https://github.com/eroniki/obsidian-github-projects/compare/0.2.0...HEAD
+[Unreleased]: https://github.com/eroniki/obsidian-github-projects/compare/0.3.0...HEAD
+[0.3.0]: https://github.com/eroniki/obsidian-github-projects/compare/0.2.0...0.3.0
 [0.2.0]: https://github.com/eroniki/obsidian-github-projects/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/eroniki/obsidian-github-projects/releases/tag/0.1.0
